@@ -1,0 +1,232 @@
+// Dashboard client: polls /api/state and renders it. No framework, no build.
+const $ = (sel) => document.querySelector(sel);
+const POLL_MS = 30_000;
+
+const esc = (v) =>
+  String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+function ago(iso) {
+  if (!iso) return 'never';
+  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+  if (s < 60) return `${Math.round(s)}s ago`;
+  if (s < 3600) return `${Math.round(s / 60)}m ago`;
+  if (s < 86400) return `${Math.round(s / 3600)}h ago`;
+  return `${Math.round(s / 86400)}d ago`;
+}
+function bytes(n) {
+  if (n == null) return '–';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i += 1; }
+  return `${n.toFixed(n >= 100 || i === 0 ? 0 : 1)} ${u[i]}`;
+}
+function duration(sec) {
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  return d ? `${d}d ${h}h` : `${h}h ${Math.floor((sec % 3600) / 60)}m`;
+}
+
+let state = null;
+let lastFetch = 0;
+
+const prefs = JSON.parse(localStorage.getItem('ops-prefs') || '{}');
+const savePrefs = () => localStorage.setItem('ops-prefs', JSON.stringify(prefs));
+
+async function load() {
+  try {
+    const res = await fetch('/api/state', { cache: 'no-store' });
+    if (res.status === 401) { location.href = '/login'; return; }
+    state = await res.json();
+    lastFetch = Date.now();
+    render();
+  } catch {
+    setLive('offline', 'bad');
+  }
+}
+
+function setLive(text, cls = '') {
+  const el = $('#live');
+  el.className = `pill ${cls}`;
+  el.innerHTML = `<span class="dot"></span>${esc(text)}`;
+}
+function tickLive() {
+  if (!lastFetch) return;
+  const s = Math.round((Date.now() - lastFetch) / 1000);
+  if (s > 120) setLive(`stale · ${ago(new Date(lastFetch).toISOString())}`, 'warn');
+  else setLive(`live · updated ${s}s`, 'ok');
+}
+
+function render() {
+  document.title = state.title;
+  $('#title').textContent = state.title;
+  $('#logout').hidden = !state.authEnabled;
+  const c = state.collectors;
+  renderStats(c);
+  renderServer(c.system);
+  renderAgents(c.agents);
+  renderRepos(c.github);
+  applyBars();
+  tickLive();
+}
+
+// Bar widths are set through the DOM because the CSP forbids inline styles.
+function applyBars() {
+  document.querySelectorAll('[data-w]').forEach((el) => { el.style.width = `${el.dataset.w}%`; });
+}
+
+function stat(label, value, cls = '') {
+  return `<div class="stat ${cls}"><div class="label">${esc(label)}</div><div class="value">${esc(value)}</div></div>`;
+}
+
+function renderStats(c) {
+  const t = c.github?.data?.totals || {};
+  const disks = (c.system?.data?.disks || []).filter((d) => !d.error);
+  const worst = disks.reduce((a, d) => (d.percent > (a?.percent ?? -1) ? d : a), null);
+  const active = (c.agents?.data?.agents || []).filter((a) => a.state === 'active').length;
+  $('#stats').innerHTML = [
+    stat('Repos', t.repos ?? '–'),
+    stat('Open PRs', t.openPulls ?? '–', t.openPulls ? 'warn' : ''),
+    stat('Failing CI', t.failing ?? '–', t.failing ? 'bad' : ''),
+    stat('Open issues', t.openIssues ?? '–'),
+    stat('Commits 24h', t.commits24h ?? '–'),
+    stat('Agents active', active),
+    worst ? stat(`${worst.label} free`, bytes(worst.free), worst.warn ? 'bad' : '') : '',
+  ].join('');
+}
+
+function renderServer(s) {
+  const d = s?.data;
+  if (!d) { $('#server').innerHTML = `<div class="empty">${s?.error ? esc(s.error) : 'Collecting…'}</div>`; return; }
+  $('#server-meta').textContent = `${d.hostname} · up ${duration(d.uptimeSeconds)} · ${ago(s.updatedAt)}`;
+  const memPct = d.memory.total ? (d.memory.used / d.memory.total) * 100 : 0;
+  const loadPct = (d.load[0] / d.cpus) * 100;
+  const level = (p, warn = 75, bad = 90) => (p >= bad ? 'bad' : p >= warn ? 'warn' : '');
+  const disks = d.disks.map((k) => k.error
+    ? `<div class="row"><span>${esc(k.label)}</span><span class="error">${esc(k.error)} (${esc(k.path)})</span></div>`
+    : `<div class="row"><span>${esc(k.label)}</span><span>${bytes(k.free)} free / ${bytes(k.total)} (${k.percent}%)</span></div>
+       <div class="bar ${k.warn ? 'bad' : level(k.percent, 70, d.diskWarnPercent)}"><span data-w="${Math.min(100, k.percent)}"></span></div>`).join('');
+  $('#server').innerHTML = `
+    <div class="card"><div class="card-head"><h3>Disks</h3></div>${disks || '<div class="empty">No disks configured (DISK_PATHS)</div>'}</div>
+    <div class="card"><div class="card-head"><h3>Runtime</h3></div>
+      <div class="row"><span>Memory</span><span>${bytes(d.memory.used)} / ${bytes(d.memory.total)}</span></div>
+      <div class="bar ${level(memPct)}"><span data-w="${memPct.toFixed(1)}"></span></div>
+      <div class="row"><span>Load (1m / 5m / 15m)</span><span>${d.load.map((x) => x.toFixed(2)).join(' / ')} · ${d.cpus} cores</span></div>
+      <div class="bar ${level(loadPct)}"><span data-w="${Math.min(100, loadPct).toFixed(1)}"></span></div>
+    </div>`;
+}
+
+const AGENT_CLS = { active: 'ok', idle: 'info', offline: 'bad', error: 'bad', unconfigured: '' };
+
+function renderAgents(a) {
+  const list = a?.data?.agents;
+  if (!list) { $('#agents').innerHTML = `<div class="empty">${a?.error ? esc(a.error) : 'Collecting…'}</div>`; return; }
+  $('#agents-meta').textContent = `adapters: ${a.data.types.join(', ')}`;
+  $('#agents').innerHTML = list.map((g) => `
+    <div class="card">
+      <div class="card-head"><h3>${esc(g.name)}</h3><span class="pill ${AGENT_CLS[g.state] || ''}"><span class="dot"></span>${esc(g.state)}</span></div>
+      <div class="muted">${esc(g.summary || '')}</div>
+      ${g.lastActivity ? `<div class="row"><span class="k">Last activity</span><span>${ago(g.lastActivity)}</span></div>` : ''}
+      ${(g.details || []).map((x) => `<div class="row"><span class="k">${esc(x.label)}</span><span class="pii">${esc(x.value)}</span></div>`).join('')}
+    </div>`).join('');
+}
+
+const CI = {
+  passing: ['ok', 'CI passing'], failing: ['bad', 'CI failing'], running: ['info', 'CI running'],
+  none: ['', 'no CI'], cancelled: ['warn', 'CI cancelled'], unknown: ['', 'CI ?'],
+};
+
+function attentionScore(r) {
+  return (r.ci?.state === 'failing' ? 100 : 0) + (r.pulls?.length || 0) * 5 + (r.errors?.length ? 50 : 0) + (r.openIssues || 0);
+}
+
+function renderRepos(g) {
+  const d = g?.data;
+  if (!d) { $('#repos').innerHTML = `<div class="empty">${g?.error ? esc(g.error) : 'Collecting…'}</div>`; return; }
+  if (!d.configured) { $('#repos').innerHTML = `<div class="empty">${esc(d.message)}</div>`; return; }
+  const rl = d.rateLimit || {};
+  $('#repos-meta').textContent = `${ago(g.updatedAt)}${g.error ? ' · last refresh failed' : ''} · API ${rl.remaining ?? '?'}/${rl.limit ?? '?'} left`;
+
+  const q = ($('#filter').value || '').toLowerCase();
+  let repos = d.repos.filter((r) => !q || r.fullName.toLowerCase().includes(q) || (r.description || '').toLowerCase().includes(q));
+  if (prefs.hideForks) repos = repos.filter((r) => !r.fork);
+  const sort = prefs.sort || 'pushed';
+  if (sort === 'name') repos.sort((a, b) => a.name.localeCompare(b.name));
+  if (sort === 'prs') repos.sort((a, b) => (b.pulls?.length || 0) - (a.pulls?.length || 0));
+  if (sort === 'attention') repos.sort((a, b) => attentionScore(b) - attentionScore(a));
+
+  $('#repos').innerHTML = repos.map((r) => {
+    const [ciCls, ciText] = CI[r.ci?.state] || ['', `CI ${r.ci?.state || '?'}`];
+    const last = r.commits?.[0];
+    const drift = (r.branches?.items || []).filter((b) => b.ahead > 0);
+    const chips = drift.slice(0, 4).map((b) =>
+      `<span class="chip ${b.behind > 50 ? 'warn' : ''} pii" title="${esc(b.name)}: ${b.ahead} ahead, ${b.behind} behind ${esc(r.defaultBranch)}">${esc(b.name)} +${b.ahead}/−${b.behind}</span>`).join('');
+    const attention = r.ci?.state === 'failing' || r.errors?.length;
+    return `
+      <div class="card ${attention ? 'attention' : ''}">
+        <div class="card-head">
+          <h3 class="pii"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.name)}</a></h3>
+          <div class="badges">
+            ${r.ci?.url ? `<a class="pill ${ciCls}" href="${esc(r.ci.url)}" target="_blank" rel="noopener">${ciText}</a>` : `<span class="pill ${ciCls}">${ciText}</span>`}
+            ${r.private ? '<span class="pill">private</span>' : ''}${r.fork ? '<span class="pill">fork</span>' : ''}
+          </div>
+        </div>
+        <div class="row"><span class="k">${esc(r.defaultBranch || '')}${r.language ? ` · ${esc(r.language)}` : ''}</span><span>pushed ${ago(r.pushedAt)}</span></div>
+        ${last ? `<div class="commit pii"><b>${esc(last.message)}</b> · ${esc(last.author || '')} · ${ago(last.date)}</div>` : `<div class="commit">${r.empty ? 'Empty repository' : 'No commits found'}</div>`}
+        <div class="row"><span class="k">Open PRs</span><span>${r.pulls?.length ?? '–'}</span></div>
+        <div class="row"><span class="k">Open issues</span><span>${r.openIssues ?? '–'}</span></div>
+        <div class="row"><span class="k">Branches</span><span>${r.branches ? `${r.branches.total} besides ${esc(r.defaultBranch)}${drift.length ? ` · ${drift.length} with unmerged work` : ''}` : '–'}</span></div>
+        ${chips ? `<div class="chips">${chips}</div>` : ''}
+        ${r.errors?.length ? `<div class="error">${esc(r.errors[0])}</div>` : ''}
+        <button class="link" data-repo="${esc(r.fullName)}">Details</button>
+      </div>`;
+  }).join('') || '<div class="empty">No repos match.</div>';
+}
+
+function showRepo(fullName) {
+  const r = state?.collectors.github.data.repos.find((x) => x.fullName === fullName);
+  if (!r) return;
+  const li = (items, fn) => (items?.length ? `<ul>${items.map(fn).join('')}</ul>` : '<p class="muted">None</p>');
+  $('#repo-detail').innerHTML = `
+    <h3 class="pii"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.fullName)}</a></h3>
+    <p class="muted pii">${esc(r.description || '')}</p>
+    <h4>Open pull requests</h4>
+    ${li(r.pulls, (p) => `<li class="pii"><a href="${esc(p.url)}" target="_blank" rel="noopener">#${p.number} ${esc(p.title)}</a>${p.draft ? ' <span class="chip">draft</span>' : ''} <span class="muted">· ${esc(p.author)} · ${ago(p.updatedAt)}</span></li>`)}
+    <h4>Recent commits on ${esc(r.defaultBranch)}</h4>
+    ${li(r.commits, (c) => `<li class="pii"><a href="${esc(c.url)}" target="_blank" rel="noopener"><code>${esc(c.sha)}</code></a> ${esc(c.message)} <span class="muted">· ${esc(c.author)} · ${ago(c.date)}</span></li>`)}
+    <h4>Branches vs ${esc(r.defaultBranch)}${r.branches && r.branches.total > r.branches.compared ? ` (first ${r.branches.compared} of ${r.branches.total})` : ''}</h4>
+    ${li(r.branches?.items, (b) => `<li class="pii">${esc(b.name)} <span class="muted">${b.error ? `compare failed (${esc(b.error)})` : `+${b.ahead} ahead · −${b.behind} behind`}</span></li>`)}
+    ${r.errors?.length ? `<h4>Errors</h4>${li(r.errors, (e) => `<li class="error">${esc(e)}</li>`)}` : ''}`;
+  $('#repo-dialog').showModal();
+}
+
+// Wiring
+$('#filter').addEventListener('input', () => state && renderRepos(state.collectors.github));
+$('#sort').value = prefs.sort || 'pushed';
+$('#sort').addEventListener('change', (e) => { prefs.sort = e.target.value; savePrefs(); renderRepos(state.collectors.github); });
+$('#hide-forks').checked = Boolean(prefs.hideForks);
+$('#hide-forks').addEventListener('change', (e) => { prefs.hideForks = e.target.checked; savePrefs(); renderRepos(state.collectors.github); });
+$('#repos').addEventListener('click', (e) => { const b = e.target.closest('button[data-repo]'); if (b) showRepo(b.dataset.repo); });
+
+const setPrivacy = (on) => { document.body.classList.toggle('privacy', on); $('#privacy').setAttribute('aria-pressed', String(on)); };
+setPrivacy(Boolean(prefs.privacy));
+$('#privacy').addEventListener('click', () => { prefs.privacy = !prefs.privacy; savePrefs(); setPrivacy(prefs.privacy); });
+
+$('#refresh').addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  btn.textContent = 'Refreshing…';
+  try {
+    const res = await fetch('/api/refresh', { method: 'POST' });
+    if (res.status === 429) btn.textContent = 'Just refreshed';
+    await load();
+  } finally {
+    setTimeout(() => { btn.disabled = false; btn.textContent = 'Refresh'; }, 1500);
+  }
+});
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastFetch > 10_000) load(); });
+setInterval(() => { if (!document.hidden) load(); }, POLL_MS);
+setInterval(tickLive, 1000);
+load();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

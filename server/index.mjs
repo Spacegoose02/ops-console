@@ -1,0 +1,49 @@
+import crypto from 'node:crypto';
+import { loadConfig } from './config.mjs';
+import { Store } from './lib/store.mjs';
+import { createAuth } from './lib/auth.mjs';
+import { Scheduler } from './lib/scheduler.mjs';
+import { createApp } from './app.mjs';
+import { createGitHubCollector } from './collectors/github.mjs';
+import { createSystemCollector } from './collectors/system.mjs';
+import { createAgentsCollector } from './agents/index.mjs';
+import { dropPrivileges } from './lib/privileges.mjs';
+
+const config = loadConfig();
+const dropped = await dropPrivileges(config.dataDir);
+if (dropped) console.log(`running as uid ${dropped.uid}, gid ${dropped.gid}`);
+const store = new Store(config.dataDir);
+await store.init();
+
+// Keep the session secret stable across restarts so logins survive updates.
+let secret = config.sessionSecret;
+if (!secret) {
+  const saved = await store.read('secret');
+  secret = saved?.sessionSecret || crypto.randomBytes(32).toString('hex');
+  if (!saved) await store.write('secret', { sessionSecret: secret });
+}
+const auth = createAuth({ password: config.password, secret, sessionDays: config.sessionDays });
+
+const scheduler = new Scheduler(store);
+scheduler.register(createGitHubCollector(config));
+scheduler.register(createSystemCollector(config));
+scheduler.register(createAgentsCollector(config));
+// Stage 2+: register feed, calls/docket and alert collectors here.
+await scheduler.restore();
+scheduler.start();
+
+const server = createApp({ config, scheduler, auth });
+server.listen(config.port, config.host, () => {
+  console.log(`ops-console listening on http://${config.host}:${config.port}`);
+  console.log(`  data dir: ${config.dataDir}`);
+  console.log(`  github:   ${config.github.token ? 'token set' : 'NO TOKEN (set GITHUB_TOKEN)'}`);
+  console.log(`  password: ${auth.enabled ? 'on' : 'off (rely on Cloudflare Access)'}`);
+});
+
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => {
+    scheduler.stop();
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 3000).unref();
+  });
+}

@@ -1,0 +1,8 @@
+{
+  "agents": [
+    { "id": "claude", "type": "claude-code", "name": "Claude Code", "dir": "/agents/claude" },
+    { "id": "gemini", "type": "gemini-cli", "name": "Gemini", "dir": "/agents/gemini" },
+    { "id": "ollama", "type": "ollama", "name": "Local LLM", "url": "http://192.168.1.50:11434" },
+    { "id": "lmstudio", "type": "openai-compatible", "name": "LM Studio", "url": "http://192.168.1.60:1234", "enabled": false }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "name": "ops-console",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-hosted operations console: GitHub repo health, server disks and AI agent activity in one phone-friendly PWA.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server/index.mjs",
+    "dev": "node --watch server/index.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "license": "MIT"
+}
