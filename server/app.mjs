@@ -1,0 +1,162 @@
+// HTTP layer: static PWA files, a small JSON API and the optional login page.
+// Built on node:http only, so the image has no runtime dependencies.
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public');
+const VERSION = JSON.parse(
+  await fs.readFile(new URL('../package.json', import.meta.url), 'utf8'),
+).version;
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+};
+
+// Paths reachable without a session (login page needs its own assets, and
+// the manifest/icons so iOS can install the PWA from the login screen).
+const PUBLIC_PATHS = new Set(['/login', '/login.js', '/api/health', '/styles.css', '/manifest.webmanifest', '/favicon.svg']);
+
+export function createApp({ config, scheduler, auth }) {
+  const refreshCooldownMs = 30_000;
+  let lastManualRefresh = 0;
+
+  function clientIp(req) {
+    if (config.trustProxy) {
+      const cf = req.headers['cf-connecting-ip'];
+      if (cf) return String(cf);
+      const xff = req.headers['x-forwarded-for'];
+      if (xff) return String(xff).split(',')[0].trim();
+    }
+    return req.socket.remoteAddress || 'unknown';
+  }
+  const isHttps = (req) =>
+    config.trustProxy ? req.headers['x-forwarded-proto'] === 'https' : Boolean(req.socket.encrypted);
+
+  function send(res, status, body, headers = {}) {
+    const isObj = typeof body === 'object' && !Buffer.isBuffer(body);
+    const payload = isObj ? JSON.stringify(body) : body;
+    res.writeHead(status, {
+      'Content-Type': isObj ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...headers,
+    });
+    res.end(payload);
+  }
+
+  async function readBody(req, limit = 16 * 1024) {
+    let size = 0;
+    const chunks = [];
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > limit) throw Object.assign(new Error('Body too large'), { status: 413 });
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks).toString('utf8');
+  }
+
+  async function serveStatic(req, res, urlPath) {
+    let rel = urlPath === '/' ? '/index.html' : urlPath;
+    if (rel === '/login') rel = '/login.html';
+    const file = path.normalize(path.join(PUBLIC_DIR, rel));
+    if (!file.startsWith(PUBLIC_DIR + path.sep)) return send(res, 403, 'Forbidden');
+    try {
+      const body = await fs.readFile(file);
+      const ext = path.extname(file);
+      const etag = `"${crypto.createHash('sha1').update(body).digest('base64url')}"`;
+      if (req.headers['if-none-match'] === etag) {
+        res.writeHead(304, { ETag: etag });
+        return res.end();
+      }
+      res.writeHead(200, {
+        'Content-Type': TYPES[ext] || 'application/octet-stream',
+        // Always revalidate; the service worker handles offline caching.
+        'Cache-Control': 'no-cache',
+        ETag: etag,
+      });
+      res.end(body);
+    } catch (err) {
+      if (err.code === 'ENOENT' || err.code === 'EISDIR') return send(res, 404, 'Not found');
+      throw err;
+    }
+  }
+
+  async function handle(req, res) {
+    const url = new URL(req.url, 'http://localhost');
+    const p = url.pathname;
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; img-src 'self' data: https://avatars.githubusercontent.com; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'",
+    );
+
+    if (p === '/api/health') return send(res, 200, { ok: true, version: VERSION });
+
+    if (p === '/login' && req.method === 'POST') {
+      if (!auth.enabled) return send(res, 302, '', { Location: '/' });
+      const ip = clientIp(req);
+      if (auth.throttled(ip)) return send(res, 302, '', { Location: '/login?e=locked' });
+      const form = new URLSearchParams(await readBody(req));
+      if (auth.checkPassword(form.get('password'))) {
+        auth.recordSuccess(ip);
+        return send(res, 302, '', { Location: '/', 'Set-Cookie': auth.cookieHeader(auth.issue(), isHttps(req)) });
+      }
+      auth.recordFailure(ip);
+      return send(res, 302, '', { Location: '/login?e=bad' });
+    }
+    if (p === '/logout') {
+      return send(res, 302, '', { Location: auth.enabled ? '/login' : '/', 'Set-Cookie': auth.cookieHeader('', isHttps(req)) });
+    }
+
+    if (!auth.isAuthed(req) && !PUBLIC_PATHS.has(p) && !p.startsWith('/icons/')) {
+      if (p.startsWith('/api/')) return send(res, 401, { error: 'unauthorized' });
+      return send(res, 302, '', { Location: '/login' });
+    }
+
+    if (p === '/api/state' && req.method === 'GET') {
+      return send(res, 200, {
+        version: VERSION,
+        title: config.title,
+        serverTime: new Date().toISOString(),
+        authEnabled: auth.enabled,
+        collectors: scheduler.snapshot(),
+      });
+    }
+
+    if (p === '/api/refresh' && req.method === 'POST') {
+      const now = Date.now();
+      if (now - lastManualRefresh < refreshCooldownMs) {
+        return send(res, 429, { error: 'Refreshed recently, try again shortly' });
+      }
+      lastManualRefresh = now;
+      const only = url.searchParams.get('collector');
+      const ids = only ? [only] : [...scheduler.collectors.keys()];
+      await Promise.all(ids.map((id) => scheduler.run(id)));
+      return send(res, 200, { ok: true });
+    }
+
+    if (p.startsWith('/api/')) return send(res, 404, { error: 'not found' });
+    if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
+    return serveStatic(req, res, p);
+  }
+
+  return http.createServer((req, res) => {
+    handle(req, res).catch((err) => {
+      console.error(err);
+      if (!res.headersSent) send(res, err.status || 500, { error: err.status ? err.message : 'internal error' });
+      else res.end();
+    });
+  });
+}

@@ -1,0 +1,65 @@
+// All configuration comes from environment variables so the container can be
+// configured from docker-compose, the Unraid template, or a .env file.
+import path from 'node:path';
+
+const env = process.env;
+
+const int = (v, d) => {
+  const n = Number.parseInt(v ?? '', 10);
+  return Number.isFinite(n) ? n : d;
+};
+const bool = (v, d) => (v == null || v === '' ? d : /^(1|true|yes|on)$/i.test(v));
+const list = (v) => (v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+
+// "Array=/host/mnt/user,Cache=/host/mnt/cache" -> [{label, path}]
+export function parseLabeledPaths(v) {
+  return list(v).map((entry) => {
+    const i = entry.indexOf('=');
+    if (i === -1) return { label: entry, path: entry };
+    return { label: entry.slice(0, i).trim(), path: entry.slice(i + 1).trim() };
+  });
+}
+
+export function loadConfig() {
+  const dataDir = path.resolve(env.DATA_DIR || './data');
+  return {
+    host: env.HOST || '0.0.0.0',
+    port: int(env.PORT, 4173),
+    dataDir,
+    title: env.CONSOLE_TITLE || 'Operations Console',
+
+    // Auth: Cloudflare Access is the recommended front door. OPS_PASSWORD adds
+    // an optional second layer inside the app.
+    password: env.OPS_PASSWORD || '',
+    sessionSecret: env.SESSION_SECRET || '',
+    sessionDays: int(env.SESSION_DAYS, 30),
+    trustProxy: bool(env.TRUST_PROXY, true),
+
+    github: {
+      token: env.GITHUB_TOKEN || '',
+      apiUrl: (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, ''),
+      // Which repos /user/repos returns: owner, collaborator, organization_member
+      affiliation: env.GITHUB_AFFILIATION || 'owner',
+      includeForks: bool(env.GITHUB_INCLUDE_FORKS, true),
+      includeArchived: bool(env.GITHUB_INCLUDE_ARCHIVED, false),
+      exclude: list(env.GITHUB_EXCLUDE), // "owner/name" or "owner/prefix*"
+      refreshSeconds: Math.max(60, int(env.GITHUB_REFRESH_SECONDS, 300)),
+      branchCompareLimit: int(env.GITHUB_BRANCH_COMPARE_LIMIT, 15),
+      concurrency: Math.max(1, int(env.GITHUB_CONCURRENCY, 4)),
+    },
+
+    system: {
+      disks: parseLabeledPaths(env.DISK_PATHS || 'Data=/data'),
+      refreshSeconds: Math.max(10, int(env.SYSTEM_REFRESH_SECONDS, 30)),
+      diskWarnPercent: int(env.DISK_WARN_PERCENT, 85),
+    },
+
+    agents: {
+      configFile: env.AGENTS_CONFIG || path.join(dataDir, 'agents.json'),
+      claudeDir: env.CLAUDE_DIR || '',
+      geminiDir: env.GEMINI_DIR || '',
+      ollamaUrl: env.OLLAMA_URL || '',
+      refreshSeconds: Math.max(15, int(env.AGENTS_REFRESH_SECONDS, 60)),
+    },
+  };
+}

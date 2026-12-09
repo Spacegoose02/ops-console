@@ -1,0 +1,60 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createApp } from '../server/app.mjs';
+import { createAuth } from '../server/lib/auth.mjs';
+
+let server;
+let base;
+const scheduler = {
+  collectors: new Map([['system', {}]]),
+  ran: 0,
+  snapshot: () => ({ system: { data: { ok: 1 } } }),
+  async run() { this.ran += 1; },
+};
+
+before(async () => {
+  const auth = createAuth({ password: 'pw', secret: 's', sessionDays: 1 });
+  server = createApp({ config: { title: 'T', trustProxy: true }, scheduler, auth });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() => server.close());
+
+test('health is public, state needs login', async () => {
+  assert.equal((await fetch(`${base}/api/health`)).status, 200);
+  assert.equal((await fetch(`${base}/api/state`)).status, 401);
+  const page = await fetch(`${base}/`, { redirect: 'manual' });
+  assert.equal(page.status, 302);
+  assert.equal(page.headers.get('location'), '/login');
+  assert.equal((await fetch(`${base}/login`)).status, 200);
+  assert.equal((await fetch(`${base}/styles.css`)).status, 200);
+});
+
+test('login flow sets a cookie that unlocks the API', async () => {
+  const bad = await fetch(`${base}/login`, { method: 'POST', body: 'password=wrong', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' } });
+  assert.equal(bad.headers.get('location'), '/login?e=bad');
+  const ok = await fetch(`${base}/login`, {
+    method: 'POST', body: 'password=pw', redirect: 'manual',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-proto': 'https' },
+  });
+  const cookie = ok.headers.get('set-cookie');
+  assert.match(cookie, /ops_session=.+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=\d+; Secure/);
+  const headers = { cookie: cookie.split(';')[0] };
+  const state = await (await fetch(`${base}/api/state`, { headers })).json();
+  assert.equal(state.title, 'T');
+  assert.deepEqual(state.collectors.system.data, { ok: 1 });
+  assert.equal((await fetch(`${base}/`, { headers })).status, 200);
+
+  assert.equal((await fetch(`${base}/api/refresh`, { method: 'POST', headers })).status, 200);
+  assert.equal((await fetch(`${base}/api/refresh`, { method: 'POST', headers })).status, 429, 'cooldown');
+  assert.equal(scheduler.ran, 1);
+});
+
+test('static serving blocks path traversal', async () => {
+  const auth = createAuth({ password: '', secret: 's', sessionDays: 1 });
+  const s = createApp({ config: { title: 'T' }, scheduler, auth });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r));
+  const res = await fetch(`http://127.0.0.1:${s.address().port}/..%2fpackage.json`);
+  assert.ok([403, 404].includes(res.status));
+  s.close();
+});

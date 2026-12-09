@@ -1,0 +1,28 @@
+# Example for Unraid (Compose Manager plugin) or any Docker host.
+# Copy .env.example to .env and fill in GITHUB_TOKEN first.
+services:
+  ops-console:
+    build: .
+    image: ops-console:latest
+    container_name: ops-console
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+      # Labels and container paths of the disks to watch (mounted below).
+      DISK_PATHS: "Array=/host/mnt/user,Cache=/host/mnt/cache,Appdata=/data"
+      # Optional agent folders, mounted read-only below.
+      CLAUDE_DIR: /agents/claude
+      GEMINI_DIR: /agents/gemini
+    ports:
+      # Only Nginx Proxy Manager needs to reach this. If NPM runs on the same
+      # Docker network you can drop the port mapping entirely.
+      - "4173:4173"
+    volumes:
+      - /mnt/user/appdata/ops-console:/data
+      # Read-only views used for disk usage. Nothing is ever written here.
+      - /mnt/user:/host/mnt/user:ro
+      - /mnt/cache:/host/mnt/cache:ro
+      # Agent session folders, if the agents run on (or sync to) this server.
+      # - /mnt/user/agents/claude:/agents/claude:ro
+      # - /mnt/user/agents/gemini:/agents/gemini:ro

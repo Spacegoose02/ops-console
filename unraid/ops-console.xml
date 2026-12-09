@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<!-- Unraid Docker template. Copy to /boot/config/plugins/dockerMan/templates-user/my-ops-console.xml
+     then Docker tab > Add Container > Template: ops-console. -->
+<Container version="2">
+  <Name>ops-console</Name>
+  <Repository>ghcr.io/spacegoose02/ops-console:latest</Repository>
+  <Registry>https://github.com/Spacegoose02/ops-console/pkgs/container/ops-console</Registry>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/Spacegoose02/ops-console</Support>
+  <Project>https://github.com/Spacegoose02/ops-console</Project>
+  <Overview>Self-hosted operations console: GitHub repo health, server disks and AI agent activity in one phone-friendly PWA. Put it behind Nginx Proxy Manager and Cloudflare Access.</Overview>
+  <Category>Tools: Productivity:</Category>
+  <WebUI>http://[IP]:[PORT:4173]/</WebUI>
+  <Icon>https://raw.githubusercontent.com/Spacegoose02/ops-console/main/public/icons/icon-192.png</Icon>
+  <ExtraParams>--restart=unless-stopped</ExtraParams>
+  <Config Name="Web UI port" Target="4173" Default="4173" Mode="tcp" Description="Port Nginx Proxy Manager forwards to." Type="Port" Display="always" Required="true" Mask="false">4173</Config>
+  <Config Name="Appdata" Target="/data" Default="/mnt/user/appdata/ops-console" Mode="rw" Description="Persistent state (JSON files)." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/ops-console</Config>
+  <Config Name="Array (read-only)" Target="/host/mnt/user" Default="/mnt/user" Mode="ro" Description="Used only to read free space." Type="Path" Display="always" Required="false" Mask="false">/mnt/user</Config>
+  <Config Name="Cache (read-only)" Target="/host/mnt/cache" Default="/mnt/cache" Mode="ro" Description="Used only to read free space." Type="Path" Display="always" Required="false" Mask="false">/mnt/cache</Config>
+  <Config Name="GitHub token" Target="GITHUB_TOKEN" Default="" Mode="" Description="Read-only fine-grained token. See README." Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="Password (optional)" Target="OPS_PASSWORD" Default="" Mode="" Description="In-app password on top of Cloudflare Access. Empty = off." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="Disks" Target="DISK_PATHS" Default="Array=/host/mnt/user,Cache=/host/mnt/cache,Appdata=/data" Mode="" Description="Label=container-path pairs to show on the dashboard." Type="Variable" Display="always" Required="false" Mask="false">Array=/host/mnt/user,Cache=/host/mnt/cache,Appdata=/data</Config>
+  <Config Name="Repo affiliation" Target="GITHUB_AFFILIATION" Default="owner" Mode="" Description="owner, or owner,collaborator,organization_member" Type="Variable" Display="advanced" Required="false" Mask="false">owner</Config>
+  <Config Name="Exclude repos" Target="GITHUB_EXCLUDE" Default="" Mode="" Description="Comma list of owner/name or owner/prefix*" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Host label" Target="HOST_LABEL" Default="unraid" Mode="" Description="Name shown on the Server card." Type="Variable" Display="advanced" Required="false" Mask="false">unraid</Config>
+  <Config Name="Claude folder" Target="CLAUDE_DIR" Default="" Mode="" Description="Container path of a read-only ~/.claude mount (optional)." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Gemini folder" Target="GEMINI_DIR" Default="" Mode="" Description="Container path of a read-only ~/.gemini mount (optional)." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Ollama URL" Target="OLLAMA_URL" Default="" Mode="" Description="e.g. http://192.168.1.50:11434 (optional)." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+</Container>
