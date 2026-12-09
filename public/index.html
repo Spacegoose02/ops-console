@@ -21,6 +21,10 @@
       <h1 id="title">Operations Console</h1>
       <button id="privacy" class="icon-btn" title="Privacy mode" aria-pressed="false">◉</button>
     </div>
+    <nav class="tabs" aria-label="Views">
+      <a href="#dashboard" data-view="dashboard" class="tab">Dashboard</a>
+      <a href="#feed" data-view="feed" class="tab">Feed <span id="feed-badge" class="badge" hidden></span></a>
+    </nav>
     <div class="actions">
       <span id="live" class="pill">connecting…</span>
       <button id="refresh" class="btn">Refresh</button>
@@ -28,7 +32,7 @@
     </div>
   </header>
 
-  <main>
+  <main id="view-dashboard">
     <section id="stats" class="stats"></section>
 
     <section class="panel" id="server-panel">
@@ -62,15 +66,51 @@
     <section class="panel">
       <div class="panel-head"><h2>Coming next</h2></div>
       <div class="grid three tiles">
-        <div class="tile soon"><b>Studio Feed</b><span>Agent sessions sorted into Needs you, Key updates and Routine</span></div>
         <div class="tile soon"><b>Calls &amp; Docket</b><span>Open decisions with one-tap answers, plus your work queue</span></div>
         <div class="tile soon"><b>Phone alerts</b><span>Web Push when a watcher dies or an agent needs you</span></div>
       </div>
     </section>
   </main>
 
+  <main id="view-feed" hidden>
+    <section class="panel" id="needs-panel">
+      <div class="panel-head"><h2>Needs you</h2><span class="muted" id="needs-meta"></span></div>
+      <div class="grid two" id="needs"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Sessions</h2><span class="muted" id="feed-meta"></span></div>
+      <div class="toolbar">
+        <div class="chipset" id="status-filter" role="group" aria-label="Status">
+          <button data-status="all" class="chip-btn on">All</button>
+          <button data-status="needs-you" class="chip-btn">Needs you</button>
+          <button data-status="working" class="chip-btn">Working</button>
+          <button data-status="idle" class="chip-btn">Idle</button>
+        </div>
+        <select id="agent-filter" aria-label="Agent"><option value="">All agents</option></select>
+      </div>
+      <div class="grid two" id="sessions"></div>
+    </section>
+  </main>
+
+  <dialog id="session-dialog">
+    <div class="dialog-head">
+      <div id="session-head"></div>
+      <form method="dialog"><button class="btn">Close</button></form>
+    </div>
+    <div class="chipset" id="cat-filter" role="group" aria-label="Show">
+      <button data-cat="needs-you" class="chip-btn on">Needs you</button>
+      <button data-cat="key" class="chip-btn on">Key updates</button>
+      <button data-cat="prompt" class="chip-btn on">Your messages</button>
+      <button data-cat="command" class="chip-btn">Commands</button>
+      <button data-cat="routine" class="chip-btn">Routine</button>
+    </div>
+    <ol class="timeline" id="timeline"></ol>
+  </dialog>
+
   <dialog id="repo-dialog"><div id="repo-detail"></div><form method="dialog"><button class="btn">Close</button></form></dialog>
 
   <script type="module" src="/app.js"></script>
+  <script type="module" src="/feed.js"></script>
 </body>
 </html>

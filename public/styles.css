@@ -15,6 +15,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
 body {
   font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -122,6 +123,39 @@ dialog h4 { margin: 14px 0 4px; font-size: 13px; color: var(--muted); text-trans
 body.login { min-height: 100vh; display: grid; place-items: center; }
 .login-box { display: grid; gap: 10px; width: min(360px, 92vw); }
 
+/* Tabs */
+.tabs { display: flex; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+.tab { padding: 5px 12px; border-radius: 7px; text-decoration: none; color: var(--muted); font-weight: 600; display: inline-flex; gap: 6px; align-items: center; }
+.tab.on { background: var(--accent); color: #1a1406; }
+.badge { background: var(--bad); color: #fff; border-radius: 999px; font-size: 11px; padding: 0 6px; min-width: 18px; text-align: center; }
+a.stat { text-decoration: none; display: block; }
+
+/* Feed */
+.chipset { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip-btn { background: var(--card); color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.chip-btn.on { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--card)); }
+.toolbar select { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font: inherit; }
+.reason { color: var(--bad); font-weight: 600; font-size: 12px; margin-top: 6px; }
+.msg { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; margin-top: 8px; }
+.msg.clamp { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.you { font-size: 12px; color: var(--muted); margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent { color: var(--accent); }
+.card-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
+.dialog-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
+.dialog-head h3 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.timeline { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
+.ev { background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.ev.key { border-left-color: var(--ok); }
+.ev.needs-you { border-left-color: var(--bad); }
+.ev.prompt { border-left-color: var(--info); background: color-mix(in srgb, var(--info) 8%, var(--card)); }
+.ev.command { border-left-color: var(--muted); }
+.ev.err { border-left-color: var(--bad); }
+.ev .btn { margin-top: 8px; }
+.ev-head { display: flex; justify-content: space-between; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.ev code { display: block; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; color: var(--text); }
+.ev pre.out { font-size: 11px; color: var(--muted); white-space: pre-wrap; max-height: 160px; overflow: auto; margin: 6px 0 0; }
+.ev a { font-size: 12px; color: var(--info); }
+
 /* Privacy mode: blur names and commit text so screenshots can be shared. */
 body.privacy .pii { filter: blur(6px); }
 
@@ -132,4 +166,8 @@ body.privacy .pii { filter: blur(6px); }
   .stat .label { font-size: 10px; }
   .stat .value { font-size: 18px; }
   h1 { font-size: 17px; }
+  .topbar { gap: 8px; }
+  .tabs { order: 3; width: 100%; }
+  .tab { flex: 1; justify-content: center; }
+  .grid.two { grid-template-columns: 1fr; }
 }

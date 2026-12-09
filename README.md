@@ -13,9 +13,25 @@ It is deliberately small: Node.js with zero npm dependencies, no database (state
 | Agents | Pluggable adapters. Claude Code and Gemini CLI show recent session activity from a read-only mount of their folders. Ollama and any OpenAI-compatible server (LM Studio, vLLM, llama.cpp) show reachability and models. |
 | PWA | Add to Home Screen on iOS or Android. Opens full screen, caches the app shell, privacy toggle (◉) blurs names for screenshots. |
 
+## Stage 2: the Feed
+
+The **Feed** tab reads recent session transcripts from every agent that supports it (Claude Code and Gemini CLI today) and sorts what happened:
+
+| Category | What lands there |
+| --- | --- |
+| **Needs you** | The agent ended its turn with a question or A/B/C options, called `AskUserQuestion`, has a plan waiting (`ExitPlanMode`), or stopped on a tool call with no result for 2+ minutes (usually a permission prompt). |
+| **Key updates** | The last message of each turn, which is the agent's own summary, plus PRs opened, `git push`, deploys and errors. |
+| **Commands** | Shell commands it ran, with a short output preview. |
+| **Routine** | Mid-turn narration, file reads and edits. It's hidden by default. |
+
+Each session card shows your last message and the latest summary. **Timeline** opens the whole session, and you can filter it by category. **Mark done** clears a Needs-you item, and the mark is kept in `/data/feed-acks.json`. The app icon badge shows the count where the platform supports badges.
+
+Transcripts are read strictly read-only and tail-bounded. Only the last `FEED_TAIL_KB` (1 MB by default) of each file is read, so multi-GB logs are fine. Parses are cached by file size and time, and common secrets (GitHub, OpenAI, AWS and Google keys, bearer tokens, `password=`) are redacted before anything is sent to the browser. Gemini's project folders are hashes. To name them, add `"projects": { "<hash>": "my-game" }` to the Gemini entry in `agents.json`.
+
+Antigravity keeps its conversations in a binary format, so the feed can't read them yet. Replying to a session from the console is a later step.
+
 Planned stages, which the code is already shaped for:
 
-2. **Studio feed:** agent adapters gain a `feed()` method that reads transcript tails and sorts them into Needs you, Key updates and Routine.
 3. **Calls & Docket:** open decisions with one-tap answers and a work queue, stored as Markdown/JSON in `/data`.
 4. **Phone alerts:** Web Push (VAPID) from the service worker when a watcher dies, CI breaks or an agent needs you.
 
@@ -92,6 +108,9 @@ All settings are environment variables; see `.env.example` for the full list.
 | `DISK_WARN_PERCENT` | `85` | Disk bar turns red above this. |
 | `OPS_PASSWORD` | – | Optional in-app password. |
 | `CLAUDE_DIR`, `GEMINI_DIR`, `OLLAMA_URL` | – | Quick agent setup. For more control use `/data/agents.json`. |
+| `FEED_WINDOW_HOURS` | `48` | How far back the Feed looks. |
+| `FEED_TAIL_KB` | `1024` | Max bytes read from the end of each transcript. |
+| `FEED_MAX_SESSIONS` | `40` | Most recent sessions shown. |
 | `PUID`, `PGID` | `99`, `100` | Owner of files in `/data`. |
 
 ### Agents
@@ -108,7 +127,7 @@ Agents are adapters in `server/agents/`. Copy `agents.example.json` to `/mnt/use
 
 Claude Code and Gemini CLI write their session files on whichever machine runs them. If that's your desktop rather than the Unraid box, sync `~/.claude/projects` and `~/.gemini/tmp` to a share (Syncthing works well) and mount that share read-only at `/agents/...`. The adapters only read directory listings and file times in stage 1; they never open transcripts.
 
-To add a provider, write `server/agents/<name>.mjs` exporting a factory that returns `{ status() }`, and register it in `AGENT_TYPES` in `server/agents/index.mjs`.
+To add a provider, write `server/agents/<name>.mjs` exporting a factory that returns `{ status() }` (and optionally `sessions()` for the Feed, returning files plus a `parse()` that yields normalized events; see `server/feed/parse.mjs`), and register it in `AGENT_TYPES` in `server/agents/index.mjs`.
 
 ## Develop
 
@@ -126,8 +145,9 @@ server/
   config.mjs           env vars
   lib/                 store (atomic JSON), auth, scheduler, GitHub client
   collectors/          github, system  (each: { id, intervalSeconds, run() })
-  agents/              pluggable agent adapters
-public/                PWA (index.html, app.js, styles.css, sw.js, manifest)
+  agents/              pluggable agent adapters (status(), sessions())
+  feed/                transcript parsing, classification, done-marks
+public/                PWA (index.html, app.js, feed.js, styles.css, sw.js, manifest)
 unraid/                Unraid Docker template
 ```
 

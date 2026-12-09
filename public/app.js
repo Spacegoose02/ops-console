@@ -66,6 +66,7 @@ function render() {
   renderAgents(c.agents);
   renderRepos(c.github);
   applyBars();
+  window.dispatchEvent(new CustomEvent('ops:state', { detail: state }));
   tickLive();
 }
 
@@ -83,7 +84,9 @@ function renderStats(c) {
   const disks = (c.system?.data?.disks || []).filter((d) => !d.error);
   const worst = disks.reduce((a, d) => (d.percent > (a?.percent ?? -1) ? d : a), null);
   const active = (c.agents?.data?.agents || []).filter((a) => a.state === 'active').length;
+  const needs = c.feed?.data?.totals?.needsYou;
   $('#stats').innerHTML = [
+    `<a class="stat ${needs ? 'bad' : ''}" href="#feed"><div class="label">Needs you</div><div class="value">${needs ?? '–'}</div></a>`,
     stat('Repos', t.repos ?? '–'),
     stat('Open PRs', t.openPulls ?? '–', t.openPulls ? 'warn' : ''),
     stat('Failing CI', t.failing ?? '–', t.failing ? 'bad' : ''),

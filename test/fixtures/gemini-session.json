@@ -1,0 +1,46 @@
+{
+ "sessionId": "g1",
+ "projectHash": "abc123def456",
+ "startTime": "2026-12-08T09:00:00Z",
+ "lastUpdated": "2026-12-08T09:10:00Z",
+ "messages": [
+  {
+   "id": "m1",
+   "timestamp": "2026-12-08T09:00:00Z",
+   "type": "user",
+   "content": "Translate the menu strings to French"
+  },
+  {
+   "id": "m2",
+   "timestamp": "2026-12-08T09:01:00Z",
+   "type": "gemini",
+   "content": "Reading the strings file.",
+   "toolCalls": [
+    {
+     "id": "c1",
+     "name": "read_file",
+     "args": {
+      "absolute_path": "/x/strings/en.json"
+     },
+     "status": "success"
+    }
+   ]
+  },
+  {
+   "id": "m3",
+   "timestamp": "2026-12-08T09:05:00Z",
+   "type": "gemini",
+   "content": "",
+   "toolCalls": [
+    {
+     "id": "c2",
+     "name": "run_shell_command",
+     "args": {
+      "command": "node scripts/check-i18n.mjs fr"
+     },
+     "status": "awaiting_approval"
+    }
+   ]
+  }
+ ]
+}

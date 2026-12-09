@@ -1,0 +1,149 @@
+// Sorts a session's normalized events into the feed categories:
+//   needs-you  the agent asked you something or is stuck waiting on approval
+//   key        end-of-turn summaries, PRs, pushes, errors
+//   command    shell commands the agent ran
+//   routine    everything in between (mid-turn narration, reads, edits)
+//   prompt     your own messages, kept for context in the timeline
+//
+// The idea: an agent narrates every step, but the last message of each turn
+// is the summary you actually want. That one becomes a key update; the rest
+// is routine.
+
+const SHELL_TOOLS = new Set(['Bash', 'run_shell_command', 'shell', 'exec_command', 'local_shell']);
+const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'write_file', 'replace', 'edit', 'apply_patch']);
+const ASK_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode', 'ask_user']);
+const KEY_COMMAND = /\b(git\s+push|gh\s+pr\s+(create|merge)|git\s+tag|npm\s+publish|docker\s+push|deploy)\b/;
+
+const ASK_PATTERNS = [
+  /\b(should I|shall I|would you like|do you want|want me to|which (option|one|approach|do you)|please (confirm|choose|pick|review|approve|decide)|your call|waiting (for|on) (you|your)|need(s)? your (input|decision|approval|go-ahead)|before I (proceed|continue|go ahead)|can you (confirm|check|provide|share))\b/i,
+  /^\s*(\*\*)?(option\s+)?[A-D][).:]\s+\S/im,
+];
+const POLITE_CLOSERS = /\b(let me know if (you|there)|feel free to|happy to help)\b[^?]*\??\s*$/i;
+
+export function looksLikeAsk(text = '') {
+  const tail = text.trim().slice(-500);
+  if (!tail) return false;
+  const lastLines = tail.split('\n').slice(-6).join('\n');
+  const endsWithQuestion = /\?\s*(\**)?\s*$/.test(lastLines) || /\?\s*\n/.test(lastLines);
+  if (ASK_PATTERNS.some((re) => re.test(tail))) return true;
+  if (endsWithQuestion && !POLITE_CLOSERS.test(lastLines)) return true;
+  return false;
+}
+
+const firstLine = (t = '', n = 160) => {
+  const line = t.trim().split('\n').find((l) => l.trim()) || '';
+  return line.length > n ? `${line.slice(0, n - 1)}…` : line;
+};
+const clip = (t = '', n) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+
+function describeTool(ev) {
+  const i = ev.input || {};
+  if (SHELL_TOOLS.has(ev.tool)) return i.command || i.cmd || (Array.isArray(i.command) ? i.command.join(' ') : '');
+  const file = i.file_path || i.path || i.notebook_path || i.absolute_path || i.filePath;
+  if (file) return `${ev.tool} ${file}`;
+  if (i.pattern) return `${ev.tool} ${i.pattern}`;
+  if (i.url) return `${ev.tool} ${i.url}`;
+  if (i.query) return `${ev.tool} ${i.query}`;
+  if (i.description) return `${ev.tool}: ${i.description}`;
+  return ev.tool;
+}
+
+function askText(ev) {
+  const i = ev.input || {};
+  if (ev.tool === 'ExitPlanMode') return `Plan ready for approval:\n\n${i.plan || ''}`;
+  if (Array.isArray(i.questions)) {
+    return i.questions
+      .map((q) => `${q.question}${q.options ? `\n${q.options.map((o, k) => `  ${String.fromCharCode(65 + k)}) ${o.label || o}`).join('\n')}` : ''}`)
+      .join('\n\n');
+  }
+  return i.question || i.prompt || 'The agent is asking you a question.';
+}
+
+/**
+ * @param {Array} events normalized events, oldest first
+ * @param {{ now?: number, lastModified?: number, workingMinutes?: number, idleMinutes?: number }} opts
+ */
+export function classifySession(events, opts = {}) {
+  const now = opts.now ?? Date.now();
+  const lastTs = Math.max(opts.lastModified || 0, ...events.map((e) => Date.parse(e.ts) || 0));
+  const quietMs = now - lastTs;
+  const working = quietMs < (opts.workingMinutes ?? 3) * 60_000;
+  const stalledMs = (opts.idleMinutes ?? 2) * 60_000;
+
+  const results = new Map(events.filter((e) => e.type === 'result').map((e) => [e.toolUseId, e]));
+
+  // The last assistant text of each turn is its summary. A closed turn (one
+  // followed by your next message) always has one. The open turn's last text
+  // only counts once the agent has gone quiet or nothing came after it.
+  const finalText = new Set();
+  const lastIdx = events.length - 1;
+  let lastText = -1;
+  events.forEach((e, i) => {
+    if (e.type === 'prompt') {
+      if (lastText >= 0) finalText.add(lastText);
+      lastText = -1;
+    } else if (e.type === 'text' && e.role === 'assistant') lastText = i;
+  });
+  if (lastText >= 0 && (!working || lastText === lastIdx)) finalText.add(lastText);
+
+  const entries = [];
+  events.forEach((e, i) => {
+    const base = { id: e.id || `i${i}`, ts: e.ts };
+    if (e.type === 'prompt') {
+      entries.push({ ...base, category: 'prompt', title: firstLine(e.text), text: clip(e.text, 2000) });
+    } else if (e.type === 'text') {
+      const isFinal = finalText.has(i);
+      entries.push({ ...base, category: isFinal ? 'key' : 'routine', final: isFinal, title: firstLine(e.text), text: clip(e.text, isFinal ? 6000 : 600) });
+    } else if (e.type === 'tool') {
+      const res = results.get(e.id);
+      const desc = describeTool(e);
+      if (ASK_TOOLS.has(e.tool)) {
+        entries.push({ ...base, category: res ? 'routine' : 'key', tool: e.tool, title: firstLine(askText(e)), text: clip(askText(e), 4000), answered: Boolean(res) });
+      } else if (SHELL_TOOLS.has(e.tool)) {
+        entries.push({ ...base, category: KEY_COMMAND.test(desc) ? 'key' : 'command', tool: e.tool, title: clip(firstLine(desc, 200), 200), text: clip(desc, 1500), isError: res?.isError, output: res?.text ? clip(res.text, 600) : undefined });
+      } else {
+        entries.push({ ...base, category: 'routine', tool: e.tool, edit: EDIT_TOOLS.has(e.tool), title: clip(desc, 200), isError: res?.isError });
+      }
+    } else if (e.type === 'pr') {
+      entries.push({ ...base, category: 'key', title: e.text, url: e.url });
+    } else if (e.type === 'error') {
+      entries.push({ ...base, category: 'key', isError: true, title: `Error: ${firstLine(e.text)}`, text: clip(e.text, 1500) });
+    }
+  });
+
+  // Does the session need you right now?
+  let needsYou = null;
+  const lastEvent = events[lastIdx];
+  if (lastEvent) {
+    if (lastEvent.type === 'tool' && !results.has(lastEvent.id)) {
+      if (ASK_TOOLS.has(lastEvent.tool)) {
+        needsYou = { reason: lastEvent.tool === 'ExitPlanMode' ? 'Plan waiting for approval' : 'Asked you a question', text: clip(askText(lastEvent), 4000) };
+      } else if (quietMs > stalledMs) {
+        needsYou = { reason: 'Possibly waiting on a permission prompt', text: describeTool(lastEvent) };
+      }
+    } else if (lastEvent.type === 'text' && lastEvent.role === 'assistant' && !working && looksLikeAsk(lastEvent.text)) {
+      needsYou = { reason: 'Asked you a question', text: clip(lastEvent.text, 6000) };
+    }
+    if (needsYou) {
+      needsYou.id = `ask-${lastEvent.id || lastIdx}`;
+      needsYou.ts = lastEvent.ts;
+      const entry = entries.findLast((x) => x.id === (lastEvent.id || `i${lastIdx}`));
+      if (entry) entry.category = 'needs-you';
+    }
+  }
+
+  const lastKey = entries.findLast((x) => x.category === 'key' && x.final) || entries.findLast((x) => x.category === 'key');
+  const lastPrompt = entries.findLast((x) => x.category === 'prompt');
+  const counts = { 'needs-you': 0, key: 0, routine: 0, command: 0, prompt: 0 };
+  for (const x of entries) counts[x.category] += 1;
+
+  return {
+    status: needsYou ? 'needs-you' : working ? 'working' : 'idle',
+    lastActivity: lastTs ? new Date(lastTs).toISOString() : null,
+    needsYou,
+    summary: lastKey ? { title: lastKey.title, text: lastKey.text, ts: lastKey.ts } : null,
+    lastPrompt: lastPrompt ? lastPrompt.title : null,
+    counts,
+    entries,
+  };
+}

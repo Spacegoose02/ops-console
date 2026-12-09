@@ -7,6 +7,7 @@ import { createApp } from './app.mjs';
 import { createGitHubCollector } from './collectors/github.mjs';
 import { createSystemCollector } from './collectors/system.mjs';
 import { createAgentsCollector } from './agents/index.mjs';
+import { createFeed } from './feed/index.mjs';
 import { dropPrivileges } from './lib/privileges.mjs';
 
 const config = loadConfig();
@@ -28,11 +29,13 @@ const scheduler = new Scheduler(store);
 scheduler.register(createGitHubCollector(config));
 scheduler.register(createSystemCollector(config));
 scheduler.register(createAgentsCollector(config));
-// Stage 2+: register feed, calls/docket and alert collectors here.
+const feed = createFeed(config, store);
+scheduler.register(feed.collector);
+// Stage 3+: register calls/docket and alert collectors here.
 await scheduler.restore();
 scheduler.start();
 
-const server = createApp({ config, scheduler, auth });
+const server = createApp({ config, scheduler, auth, feed });
 server.listen(config.port, config.host, () => {
   console.log(`ops-console listening on http://${config.host}:${config.port}`);
   console.log(`  data dir: ${config.dataDir}`);

@@ -27,7 +27,7 @@ const TYPES = {
 // the manifest/icons so iOS can install the PWA from the login screen).
 const PUBLIC_PATHS = new Set(['/login', '/login.js', '/api/health', '/styles.css', '/manifest.webmanifest', '/favicon.svg']);
 
-export function createApp({ config, scheduler, auth }) {
+export function createApp({ config, scheduler, auth, feed }) {
   const refreshCooldownMs = 30_000;
   let lastManualRefresh = 0;
 
@@ -144,6 +144,34 @@ export function createApp({ config, scheduler, auth }) {
       const only = url.searchParams.get('collector');
       const ids = only ? [only] : [...scheduler.collectors.keys()];
       await Promise.all(ids.map((id) => scheduler.run(id)));
+      return send(res, 200, { ok: true });
+    }
+
+    if (p === '/api/feed' && req.method === 'GET' && feed) {
+      const st = scheduler.state.feed || {};
+      const v = feed.view(st.data) || { sessions: [], needsYou: [], totals: {} };
+      const key = url.searchParams.get('session');
+      if (key) {
+        const session = v.sessions.find((s) => s.key === key);
+        return session ? send(res, 200, session) : send(res, 404, { error: 'no such session' });
+      }
+      // The list view drops routine entries to stay light on a phone.
+      const sessions = v.sessions.map((s) => ({ ...s, entries: s.entries.filter((e) => e.category !== 'routine') }));
+      return send(res, 200, { ...v, sessions, updatedAt: st.updatedAt, error: st.error });
+    }
+
+    if (p === '/api/feed/ack' && req.method === 'POST' && feed) {
+      // Requiring JSON means a cross-site form post can't reach this.
+      if (!String(req.headers['content-type']).startsWith('application/json')) return send(res, 415, { error: 'expected JSON' });
+      let body;
+      try {
+        body = JSON.parse(await readBody(req));
+      } catch {
+        return send(res, 400, { error: 'bad JSON' });
+      }
+      const ids = (Array.isArray(body.ids) ? body.ids : [body.id]).filter((x) => typeof x === 'string' && x.length < 300);
+      if (!ids.length) return send(res, 400, { error: 'ids required' });
+      await feed.ack(ids, body.done !== false);
       return send(res, 200, { ok: true });
     }
 
