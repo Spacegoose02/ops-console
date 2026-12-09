@@ -61,5 +61,13 @@ export function loadConfig() {
       ollamaUrl: env.OLLAMA_URL || '',
       refreshSeconds: Math.max(15, int(env.AGENTS_REFRESH_SECONDS, 60)),
     },
+
+    feed: {
+      windowHours: int(env.FEED_WINDOW_HOURS, 48),
+      tailBytes: int(env.FEED_TAIL_KB, 1024) * 1024,
+      maxSessions: int(env.FEED_MAX_SESSIONS, 40),
+      maxEntriesPerSession: int(env.FEED_MAX_ENTRIES, 200),
+      refreshSeconds: Math.max(10, int(env.FEED_REFRESH_SECONDS, 30)),
+    },
   };
 }

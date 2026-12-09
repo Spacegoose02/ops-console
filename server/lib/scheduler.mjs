@@ -61,7 +61,7 @@ export class Scheduler {
     return Object.fromEntries(
       Object.entries(this.state).map(([id, s]) => [
         id,
-        { data: s.data, updatedAt: s.updatedAt, error: s.error, running: s.running, restored: Boolean(s.restored) },
+        { data: this.collectors.get(id)?.summarize ? this.collectors.get(id).summarize(s.data) : s.data, updatedAt: s.updatedAt, error: s.error, running: s.running, restored: Boolean(s.restored) },
       ]),
     );
   }

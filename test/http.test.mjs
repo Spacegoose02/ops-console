@@ -58,3 +58,24 @@ test('static serving blocks path traversal', async () => {
   assert.ok([403, 404].includes(res.status));
   s.close();
 });
+
+test('feed endpoints: list hides routine, session detail, ack needs JSON', async () => {
+  const acked = [];
+  const data = { sessions: [{ key: 'k1', entries: [{ category: 'key' }, { category: 'routine' }] }], needsYou: [], totals: {} };
+  const feed = { view: (d) => d, async ack(ids, done) { acked.push([ids, done]); } };
+  const sched = { ...scheduler, state: { feed: { data, updatedAt: 'now' } } };
+  const auth = createAuth({ password: '', secret: 's', sessionDays: 1 });
+  const s = createApp({ config: { title: 'T' }, scheduler: sched, auth, feed });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r));
+  const b = `http://127.0.0.1:${s.address().port}`;
+  const list = await (await fetch(`${b}/api/feed`)).json();
+  assert.equal(list.sessions[0].entries.length, 1);
+  const one = await (await fetch(`${b}/api/feed?session=k1`)).json();
+  assert.equal(one.entries.length, 2);
+  assert.equal((await fetch(`${b}/api/feed?session=nope`)).status, 404);
+  assert.equal((await fetch(`${b}/api/feed/ack`, { method: 'POST', body: 'ids=x', headers: { 'content-type': 'application/x-www-form-urlencoded' } })).status, 415);
+  const ok = await fetch(`${b}/api/feed/ack`, { method: 'POST', body: JSON.stringify({ ids: ['a'] }), headers: { 'content-type': 'application/json' } });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(acked, [[['a'], true]]);
+  s.close();
+});
