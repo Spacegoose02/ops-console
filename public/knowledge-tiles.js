@@ -1,10 +1,10 @@
-// Tiles for the tile home (public/tiles.js registry). Uses the event hook so
-// this file works whether or not the registry has loaded yet.
+// Tiles for the tile home (public/tiles.js registry). The registry drains
+// window.__opsTiles, so this works in any script load order.
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '');
 
-window.dispatchEvent(new CustomEvent('ops:tiles', {
-  detail: [
+(window.__opsTiles ||= []).push(
+  ...[
     {
       id: 'decisions',
       title: 'Decisions Log',
@@ -58,4 +58,4 @@ window.dispatchEvent(new CustomEvent('ops:tiles', {
       },
     },
   ],
-}));
+);
