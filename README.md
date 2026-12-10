@@ -270,6 +270,33 @@ Two ways to set it up:
 
 Push alerts (`container-down`, `backup-failed`, `usage`) go through the stage 4 alert bus when it's installed. Until then they're logged once per problem in the container log. Both collectors also provide `digest()` lines for the daily summary.
 
+## Projects
+
+The **Projects** tab shows one repo at a time, with only the panels that apply to it. Each repo card on the dashboard also gets small chips (ready %, i18n %, builds, commits this week).
+
+- **Launch readiness**: from a checklist Markdown file in the repo (`LAUNCH_CHECKLIST.md`, `RELEASE_CHECKLIST.md`, `CHECKLIST.md`, `docs/launch-checklist.md` and similar). `- [x]` items count as done, grouped by heading. An open item is a blocker when it says "blocker", "blocking", "P0" or 🚫, or sits under a heading that does.
+- **Translation coverage**: locale files are found automatically (JSON, YAML, gettext `.po`/`.pot`, Flutter `.arb`, Apple `.strings`, .NET `.resx`, Android `res/values-xx/strings.xml`, `.properties`, Fluent `.ftl`). Each language is measured against the base locale: the project's explicit default (Android `values/`, `Base.lproj`, neutral `.resx`, `.pot`), else `I18N_BASE_LOCALE` (`en`). Empty strings and fuzzy `.po` entries count as missing.
+- **Builds**: the newest Android (`.apk`, `.aab`), Windows (`.exe`, `.msi`, `.msix`, or a zip named for Windows), iOS, macOS and Linux build from GitHub Releases and Actions artifacts (artifacts are matched by name, e.g. `android-release`, `windows-x64`), with how many commits on the default branch it's missing. A platform the project targets (an `AndroidManifest.xml`, a `.sln`, Tauri, Electron builder...) with no builds shows **Not set up**. `BUILD_SIZE_LIMITS=*=200,myapp:android=150` (MB) adds a size bar.
+- **Velocity & codebase**: commits on the default branch in 24 hours, 7 days and in total, source files and estimated lines of code by language, and agent sessions in that repo in the last day (from the Feed).
+- **Repo size**: size on GitHub (with history), size of the latest commit, largest folders and files, and how much is images, audio/video, 3D and PDFs.
+- **Docs**: Markdown and PDF counts, `docs/` folder, README, wiki.
+
+API use: everything that depends on a commit (file tree, locale files, checklist, commit counts) is fetched once per new commit; releases and artifacts are polled with ETags, which don't count against the rate limit when nothing changed. If fewer than `INSIGHTS_RATE_RESERVE` (500) requests are left, repos keep their last result until the limit resets. The pass runs every 15 minutes (`INSIGHTS_REFRESH_SECONDS`).
+
+## Local code
+
+Mount your code folder from the PC read-only at `/code` and the **Code** tab shows every git clone in it (up to three folders down):
+
+- uncommitted, staged and new files, and commits to push or pull on the current branch
+- branches that were never pushed, are ahead of their upstream, or whose remote branch was deleted
+- each remote (GitHub, Forgejo...) compared with the local default branch, and a **mirrors differ** flag when two remotes disagree, plus a note when GitHub has commits the PC hasn't fetched yet
+- worktrees with branch, last use and size; a worktree is **stale** when its branch is merged, its folder is gone, or it's unused for `WORKTREE_STALE_DAYS` (14)
+- real on-disk size: `.git`, worktrees and each top-level folder
+
+On Unraid, share the folder from Windows, mount it with Unassigned Devices (it appears under `/mnt/remotes/...`) and put that path in the template's **Code folder** slot. Everything is read-only: git runs with `--no-optional-locks` so it never touches the index, and nothing is fetched, so ahead/behind is as of the PC's last fetch. Windows line endings and SMB file modes are ignored so they don't show as changes. Reading status over SMB can be slow on very large repos; each repo gets `GIT_STATUS_TIMEOUT_SECONDS` (120).
+
+**Largest disk offenders** (dashboard and Code tab) ranks worktrees, `.git` folders and big folders from the clones, Claude session logs (`/agents/claude/projects`), the Gemini folder, and any `DISK_SCAN_PATHS` (`Label=/path`, a trailing `/*` lists each subfolder). Sizes are cached for `SIZE_CACHE_HOURS` (6); **Recalculate sizes** measures again. A scan stops at `SIZE_SCAN_MAX_FILES` / `SIZE_SCAN_MAX_MINUTES` and marks sizes it didn't finish with `+`.
+
 ## Forgejo sync
 
 If you keep copies of your GitHub repos on a self-hosted Forgejo (or Gitea),

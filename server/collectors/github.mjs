@@ -29,9 +29,9 @@ export function ciState(runs) {
   };
 }
 
-export function createGitHubCollector(config, { fetchImpl, log = console } = {}) {
+export function createGitHubCollector(config, { fetchImpl, log = console, client: shared } = {}) {
   const cfg = config.github;
-  const client = new GitHubClient({ token: cfg.token, apiUrl: cfg.apiUrl, fetchImpl });
+  const client = shared || new GitHubClient({ token: cfg.token, apiUrl: cfg.apiUrl, fetchImpl });
   // Compare results keyed by "baseSha...headSha" so unchanged branches never
   // cost another API call.
   const compareCache = new Map();
@@ -92,6 +92,9 @@ export function createGitHubCollector(config, { fetchImpl, log = console } = {})
       defaultBranch: repo.default_branch,
       pushedAt: repo.pushed_at,
       stars: repo.stargazers_count,
+      size: repo.size, // KB, includes history
+      hasWiki: Boolean(repo.has_wiki),
+      forge: 'github',
       errors: [],
     };
     try {
@@ -154,6 +157,7 @@ export function createGitHubCollector(config, { fetchImpl, log = console } = {})
 
   return {
     id: 'github',
+    client,
     intervalSeconds: cfg.refreshSeconds,
     async run() {
       if (!cfg.token) {
