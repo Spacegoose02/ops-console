@@ -27,7 +27,7 @@ const TYPES = {
 // the manifest/icons so iOS can install the PWA from the login screen).
 const PUBLIC_PATHS = new Set(['/login', '/login.js', '/api/health', '/styles.css', '/manifest.webmanifest', '/favicon.svg']);
 
-export function createApp({ config, scheduler, auth, feed }) {
+export function createApp({ config, scheduler, auth, feed, calls, docket }) {
   const refreshCooldownMs = 30_000;
   let lastManualRefresh = 0;
 
@@ -63,6 +63,69 @@ export function createApp({ config, scheduler, auth, feed }) {
       chunks.push(chunk);
     }
     return Buffer.concat(chunks).toString('utf8');
+  }
+
+  // Every state-changing API takes JSON only, so a cross-site form post
+  // (which can't set this content type) never reaches it.
+  async function readJson(req, limit) {
+    if (!String(req.headers['content-type']).startsWith('application/json')) {
+      throw Object.assign(new Error('expected JSON'), { status: 415 });
+    }
+    try {
+      const v = JSON.parse(await readBody(req, limit));
+      if (!v || typeof v !== 'object') throw new Error();
+      return v;
+    } catch (err) {
+      if (err.status) throw err;
+      throw Object.assign(new Error('bad JSON'), { status: 400 });
+    }
+  }
+
+  function bridgeAuthed(req) {
+    const token = config.bridge?.token;
+    if (!token) return false;
+    const m = String(req.headers.authorization || '').match(/^Bearer\s+(.+)$/i);
+    if (!m) return false;
+    const a = crypto.createHash('sha256').update(m[1].trim()).digest();
+    const b = crypto.createHash('sha256').update(token).digest();
+    return crypto.timingSafeEqual(a, b);
+  }
+
+  // /api/bridge/*: called by the Claude Code hook on the machine where the
+  // agent runs, with a bearer token instead of the browser session.
+  async function handleBridge(req, res, url) {
+    const p = url.pathname;
+    if (!config.bridge?.token || !calls) return send(res, 404, { error: 'bridge disabled (set BRIDGE_TOKEN)' });
+    const ip = clientIp(req);
+    if (auth.throttled(ip)) return send(res, 429, { error: 'too many attempts' });
+    if (!bridgeAuthed(req)) {
+      auth.recordFailure(ip);
+      return send(res, 401, { error: 'bad bridge token' });
+    }
+    if (p === '/api/bridge/ping') return send(res, 200, { ok: true, version: VERSION });
+    if (p === '/api/bridge/calls' && req.method === 'POST') {
+      return send(res, 200, await calls.register(await readJson(req, 256 * 1024)));
+    }
+    let m = p.match(/^\/api\/bridge\/calls\/(c_[a-f0-9]+)$/);
+    if (m && req.method === 'GET') {
+      const wait = Math.max(0, Math.min(30, Number(url.searchParams.get('wait')) || 0)) * 1000;
+      const r = await calls.poll(m[1], wait);
+      return r ? send(res, 200, r) : send(res, 404, { error: 'no such call' });
+    }
+    m = p.match(/^\/api\/bridge\/calls\/(c_[a-f0-9]+)\/release$/);
+    if (m && req.method === 'POST') return send(res, 200, await calls.release(m[1]));
+    if (p === '/api/bridge/docket' && docket) {
+      if (req.method === 'GET') {
+        const status = url.searchParams.get('status');
+        const project = url.searchParams.get('project');
+        return send(res, 200, { items: docket.list().filter((i) => (!status || i.status === status) && (!project || i.project === project)) });
+      }
+      if (req.method === 'POST') {
+        const body = await readJson(req, 64 * 1024);
+        return send(res, 200, await docket.add(body, { type: 'agent', agent: String(body.agent || '').slice(0, 60) || null }));
+      }
+    }
+    return send(res, 404, { error: 'not found' });
   }
 
   async function serveStatic(req, res, urlPath) {
@@ -120,6 +183,8 @@ export function createApp({ config, scheduler, auth, feed }) {
       return send(res, 302, '', { Location: auth.enabled ? '/login' : '/', 'Set-Cookie': auth.cookieHeader('', isHttps(req)) });
     }
 
+    if (p.startsWith('/api/bridge/')) return handleBridge(req, res, url);
+
     if (!auth.isAuthed(req) && !PUBLIC_PATHS.has(p) && !p.startsWith('/icons/')) {
       if (p.startsWith('/api/')) return send(res, 401, { error: 'unauthorized' });
       return send(res, 302, '', { Location: '/login' });
@@ -132,6 +197,9 @@ export function createApp({ config, scheduler, auth, feed }) {
         serverTime: new Date().toISOString(),
         authEnabled: auth.enabled,
         collectors: scheduler.snapshot(),
+        calls: calls ? calls.summary() : null,
+        docket: docket ? docket.summary() : null,
+        bridge: Boolean(config.bridge?.token),
       });
     }
 
@@ -173,6 +241,27 @@ export function createApp({ config, scheduler, auth, feed }) {
       if (!ids.length) return send(res, 400, { error: 'ids required' });
       await feed.ack(ids, body.done !== false);
       return send(res, 200, { ok: true });
+    }
+
+    if (p === '/api/calls' && req.method === 'GET' && calls) {
+      return send(res, 200, { ...calls.list(), bridge: Boolean(config.bridge?.token) });
+    }
+    let m = p.match(/^\/api\/calls\/([^/]{1,600})$/);
+    if (m && req.method === 'POST' && calls) {
+      let id;
+      try { id = decodeURIComponent(m[1]); } catch { return send(res, 400, { error: 'bad id' }); }
+      const body = await readJson(req);
+      return send(res, 200, await calls.resolve(id, body));
+    }
+
+    if (p === '/api/docket' && docket) {
+      if (req.method === 'GET') return send(res, 200, { items: docket.list(), summary: docket.summary() });
+      if (req.method === 'POST') return send(res, 200, await docket.add(await readJson(req, 64 * 1024)));
+    }
+    m = p.match(/^\/api\/docket\/(d_[a-f0-9]+)$/);
+    if (m && docket) {
+      if (req.method === 'PATCH') return send(res, 200, await docket.update(m[1], await readJson(req, 64 * 1024)));
+      if (req.method === 'DELETE') return send(res, 200, await docket.remove(m[1]));
     }
 
     if (p.startsWith('/api/')) return send(res, 404, { error: 'not found' });

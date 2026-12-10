@@ -66,6 +66,7 @@ export function createFeed(config, store) {
         kind: c.kind,
         project: parsed.meta.cwd ? path.basename(parsed.meta.cwd) : c.project,
         branch: parsed.meta.branch,
+        sessionId: parsed.meta.sessionId || null,
         title: parsed.meta.title ? redact(parsed.meta.title) : null,
         truncated: parsed.truncated,
         status: result.status,
@@ -89,7 +90,7 @@ export function createFeed(config, store) {
     });
     const needsYou = sessions
       .filter((s) => s.needsYou && !s.needsYou.acked)
-      .map((s) => ({ ...s.needsYou, sessionKey: s.key, agentName: s.agentName, project: s.project }));
+      .map((s) => ({ ...s.needsYou, sessionKey: s.key, sessionId: s.sessionId || null, agentName: s.agentName, project: s.project }));
     const totals = { sessions: sessions.length, needsYou: needsYou.length, working: 0, key24h: 0 };
     const dayAgo = Date.now() - 86400_000;
     for (const s of sessions) {

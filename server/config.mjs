@@ -66,6 +66,14 @@ export function loadConfig() {
       refreshSeconds: Math.max(15, int(env.AGENTS_REFRESH_SECONDS, 60)),
     },
 
+    // Stage 3. BRIDGE_TOKEN turns on /api/bridge/* for the Claude Code hook
+    // (bridge/ops-hook.mjs). Empty = bridge off; Calls is then triage only.
+    bridge: {
+      token: (env.BRIDGE_TOKEN || '').trim(),
+    },
+    calls: { keepDays: int(env.CALLS_KEEP_DAYS, 14) },
+    docket: { keepDays: int(env.DOCKET_KEEP_DAYS, 30) },
+
     feed: {
       windowHours: int(env.FEED_WINDOW_HOURS, 48),
       tailBytes: int(env.FEED_TAIL_KB, 1024) * 1024,

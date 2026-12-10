@@ -24,16 +24,10 @@ let openSession = null;
 let timer = null;
 
 // ---- view switching -------------------------------------------------------
-function currentView() {
-  return location.hash === '#feed' ? 'feed' : 'dashboard';
-}
+// app.js shows and hides the views; this only starts and stops polling.
 function showView() {
-  const v = currentView();
-  $('#view-dashboard').hidden = v !== 'dashboard';
-  $('#view-feed').hidden = v !== 'feed';
-  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.view === v));
   clearInterval(timer);
-  if (v === 'feed') {
+  if (location.hash === '#feed') {
     load();
     timer = setInterval(() => !document.hidden && load(), POLL_MS);
   }
@@ -44,7 +38,6 @@ function setBadge(n) {
   const b = $('#feed-badge');
   b.hidden = !n;
   b.textContent = n;
-  if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
 }
 // Badge from the light summary in /api/state, and from the full feed when open.
 window.addEventListener('ops:state', (e) => setBadge(e.detail.collectors.feed?.data?.totals?.needsYou || 0));
@@ -57,6 +50,9 @@ async function load() {
     feed = await res.json();
     setBadge(feed.needsYou?.length || 0);
     render();
+    // "Session" on a call jumps here and opens that timeline.
+    const want = sessionStorage.getItem('ops-open-session');
+    if (want) { sessionStorage.removeItem('ops-open-session'); showSession(want); }
   } catch {
     $('#feed-meta').textContent = 'offline';
   }
@@ -99,6 +95,7 @@ function render() {
         <div class="msg clamp pii">${esc(n.text)}</div>
         <div class="card-actions">
           <button class="btn" data-open="${esc(n.sessionKey)}">Open session</button>
+          <a class="btn" href="#calls">Answer</a>
           <button class="btn primary" data-done="${esc(n.id)}">Mark done</button>
         </div>
       </div>`).join('')

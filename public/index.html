@@ -24,6 +24,8 @@
     <nav class="tabs" aria-label="Views">
       <a href="#dashboard" data-view="dashboard" class="tab">Dashboard</a>
       <a href="#feed" data-view="feed" class="tab">Feed <span id="feed-badge" class="badge" hidden></span></a>
+      <a href="#calls" data-view="calls" class="tab">Calls <span id="calls-badge" class="badge" hidden></span></a>
+      <a href="#docket" data-view="docket" class="tab">Docket <span id="docket-badge" class="badge info" hidden></span></a>
     </nav>
     <div class="actions">
       <span id="live" class="pill">connecting…</span>
@@ -66,7 +68,6 @@
     <section class="panel">
       <div class="panel-head"><h2>Coming next</h2></div>
       <div class="grid three tiles">
-        <div class="tile soon"><b>Calls &amp; Docket</b><span>Open decisions with one-tap answers, plus your work queue</span></div>
         <div class="tile soon"><b>Phone alerts</b><span>Web Push when a watcher dies or an agent needs you</span></div>
       </div>
     </section>
@@ -93,6 +94,48 @@
     </section>
   </main>
 
+  <main id="view-calls" hidden>
+    <section class="panel">
+      <div class="panel-head"><h2>Open calls</h2><span class="muted" id="calls-meta"></span></div>
+      <div id="bridge-hint" class="hint" hidden></div>
+      <div class="grid two" id="calls"></div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>Recently decided</h2><span class="muted">last 14 days</span></div>
+      <div id="calls-recent" class="list"></div>
+    </section>
+  </main>
+
+  <main id="view-docket" hidden>
+    <section class="panel">
+      <div class="panel-head"><h2>Docket</h2><span class="muted" id="docket-meta"></span></div>
+      <form id="docket-add" class="toolbar" autocomplete="off">
+        <input id="docket-title" type="search" placeholder="Add work… (Enter)" maxlength="300" required>
+        <input id="docket-project" type="search" placeholder="Project" maxlength="120" class="short">
+        <button class="btn primary">Add</button>
+      </form>
+      <div class="chipset" id="docket-filter" role="group" aria-label="Show">
+        <button data-show="open" class="chip-btn on">Open</button>
+        <button data-show="done" class="chip-btn">Done</button>
+      </div>
+      <div id="docket-doing" class="docket-col"></div>
+      <div id="docket-todo" class="docket-col"></div>
+    </section>
+  </main>
+
+  <dialog id="docket-dialog">
+    <form id="docket-edit" method="dialog" class="edit-form">
+      <label>Title <input name="title" maxlength="300" required></label>
+      <label>Project <input name="project" maxlength="120"></label>
+      <label>Notes <textarea name="notes" rows="8" maxlength="8000"></textarea></label>
+      <div class="card-actions">
+        <button type="button" class="btn ghost danger" id="docket-delete">Delete</button>
+        <button value="cancel" formnovalidate class="btn">Cancel</button>
+        <button value="save" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="session-dialog">
     <div class="dialog-head">
       <div id="session-head"></div>
@@ -112,5 +155,7 @@
 
   <script type="module" src="/app.js"></script>
   <script type="module" src="/feed.js"></script>
+  <script type="module" src="/calls.js"></script>
+  <script type="module" src="/docket.js"></script>
 </body>
 </html>

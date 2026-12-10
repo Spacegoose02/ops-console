@@ -84,9 +84,11 @@ function renderStats(c) {
   const disks = (c.system?.data?.disks || []).filter((d) => !d.error);
   const worst = disks.reduce((a, d) => (d.percent > (a?.percent ?? -1) ? d : a), null);
   const active = (c.agents?.data?.agents || []).filter((a) => a.state === 'active').length;
-  const needs = c.feed?.data?.totals?.needsYou;
+  const calls = state.calls?.open ?? c.feed?.data?.totals?.needsYou;
+  const queued = state.docket ? state.docket.counts.todo + state.docket.counts.doing : null;
   $('#stats').innerHTML = [
-    `<a class="stat ${needs ? 'bad' : ''}" href="#feed"><div class="label">Needs you</div><div class="value">${needs ?? '–'}</div></a>`,
+    `<a class="stat ${calls ? 'bad' : ''}" href="#calls"><div class="label">Open calls</div><div class="value">${calls ?? '–'}</div></a>`,
+    `<a class="stat" href="#docket"><div class="label">Docket</div><div class="value">${queued ?? '–'}</div></a>`,
     stat('Repos', t.repos ?? '–'),
     stat('Open PRs', t.openPulls ?? '–', t.openPulls ? 'warn' : ''),
     stat('Failing CI', t.failing ?? '–', t.failing ? 'bad' : ''),
@@ -201,6 +203,18 @@ function showRepo(fullName) {
     ${r.errors?.length ? `<h4>Errors</h4>${li(r.errors, (e) => `<li class="error">${esc(e)}</li>`)}` : ''}`;
   $('#repo-dialog').showModal();
 }
+
+// Views: #feed, #calls, #docket, anything else is the dashboard. Each view's
+// module starts and stops its own polling on hashchange.
+const VIEWS = ['dashboard', 'feed', 'calls', 'docket'];
+function showView() {
+  const h = location.hash.slice(1);
+  const v = VIEWS.includes(h) ? h : 'dashboard';
+  for (const name of VIEWS) $(`#view-${name}`).hidden = name !== v;
+  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.view === v));
+}
+window.addEventListener('hashchange', showView);
+showView();
 
 // Wiring
 $('#filter').addEventListener('input', () => state && renderRepos(state.collectors.github));

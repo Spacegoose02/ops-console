@@ -28,11 +28,54 @@ Each session card shows your last message and the latest summary. **Timeline** o
 
 Transcripts are read strictly read-only and tail-bounded. Only the last `FEED_TAIL_KB` (1 MB by default) of each file is read, so multi-GB logs are fine. Parses are cached by file size and time, and common secrets (GitHub, OpenAI, AWS and Google keys, bearer tokens, `password=`) are redacted before anything is sent to the browser. Gemini's project folders are hashes. To name them, add `"projects": { "<hash>": "my-game" }` to the Gemini entry in `agents.json`.
 
-Antigravity keeps its conversations in a binary format, so the feed can't read them yet. Replying to a session from the console is a later step.
+## Stage 3: Calls & Docket
 
-Planned stages, which the code is already shaped for:
+**Calls** lists every decision an agent is waiting on, with one-tap answers. Lettered choices (`A) … B) …`, `Option 1: …`) and `AskUserQuestion` options become buttons, a yes/no question ("Should I open the PR?") gets Yes / No, a plan gets Approve / Reject, and a permission prompt gets Allow / Deny. **Reply…** adds a note or a free-text answer, **Later** moves the call to the Docket, and **Dismiss** clears it.
 
-3. **Calls & Docket:** open decisions with one-tap answers and a work queue, stored as Markdown/JSON in `/data`.
+The agent folders are mounted read-only, so the console can't write into a session on its own. Each call is one of two kinds:
+
+| Kind | Where it comes from | What a tap does |
+| --- | --- | --- |
+| **live** | The optional Claude Code hook (below) posted it and is holding the agent open. | Your answer goes straight back into the session and the agent carries on. |
+| **triage** | The Feed spotted a question in a transcript, or the hook stopped waiting. | Your answer is saved, the Needs-you item is cleared, and the answer is copied so you can paste it where the agent runs. A stuck permission prompt can only be approved at the terminal. |
+
+Gemini CLI and Antigravity calls are always triage.
+
+**Docket** is your work queue: Doing on top, To do in your order, Done kept for 30 days. Tap the circle to move an item along (To do → Doing → Done), the arrows to reorder, and the item to edit its title, project and notes. Items also arrive from **Later** on a call and from agents through the bridge. Calls and the Docket are stored in `/data/calls.json` and `/data/docket.json`.
+
+### Answer agents from Calls (Claude Code hook)
+
+1. Pick a long random token and set it as `BRIDGE_TOKEN` on the container (for example `openssl rand -hex 24`).
+2. Copy `bridge/ops-hook.mjs` to the machine where Claude Code runs, for example `~/.claude/ops-hook.mjs`. It needs Node 18 or newer and nothing else.
+3. Add this to `~/.claude/settings.json`, using the console's LAN address (Cloudflare Access would block the hook):
+
+```json
+{
+  "env": {
+    "OPS_URL": "http://192.168.1.10:4173",
+    "OPS_BRIDGE_TOKEN": "<same as BRIDGE_TOKEN>"
+  },
+  "hooks": {
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "node ~/.claude/ops-hook.mjs", "timeout": 600 }] }
+    ],
+    "PermissionRequest": [
+      { "matcher": "Bash|ExitPlanMode", "hooks": [{ "type": "command", "command": "node ~/.claude/ops-hook.mjs", "timeout": 120 }] }
+    ]
+  }
+}
+```
+
+How it behaves:
+
+- **Stop** fires when Claude ends its turn. If the last message isn't a question, the hook exits at once. If it is, the call shows up as **live** and the hook waits up to `OPS_WAIT_SECONDS` (default 540) for your tap, then hands your answer back as the next instruction.
+- **PermissionRequest** is optional. It sends the matched prompts to your phone for up to `OPS_PERMISSION_WAIT` seconds (default 90). While it waits, the prompt doesn't show in the terminal, so keep the matcher narrow or leave this hook out if you mostly sit at the desk.
+- If the console is unreachable, the call is dismissed, or the wait runs out, the hook exits quietly and Claude Code behaves exactly as if it weren't installed. The call then stays in Calls as triage.
+
+Agents can also queue work with the same token: `POST /api/bridge/docket` with `{"title": "...", "project": "...", "agent": "..."}`, and read the queue with `GET /api/bridge/docket?status=todo`.
+
+Planned next:
+
 4. **Phone alerts:** Web Push (VAPID) from the service worker when a watcher dies, CI breaks or an agent needs you.
 
 ## Deploy on Unraid
@@ -111,6 +154,8 @@ All settings are environment variables; see `.env.example` for the full list.
 | `FEED_WINDOW_HOURS` | `48` | How far back the Feed looks. |
 | `FEED_TAIL_KB` | `1024` | Max bytes read from the end of each transcript. |
 | `FEED_MAX_SESSIONS` | `40` | Most recent sessions shown. |
+| `BRIDGE_TOKEN` | – | Turns on `/api/bridge/*` for the Claude Code hook. Empty = Calls is triage only. |
+| `CALLS_KEEP_DAYS` / `DOCKET_KEEP_DAYS` | `14` / `30` | How long decided calls and finished Docket items are kept. |
 | `PUID`, `PGID` | `99`, `100` | Owner of files in `/data`. |
 
 ### Agents
@@ -150,7 +195,10 @@ server/
   collectors/          github, system  (each: { id, intervalSeconds, run() })
   agents/              pluggable agent adapters (status(), sessions())
   feed/                transcript parsing, classification, done-marks
-public/                PWA (index.html, app.js, feed.js, styles.css, sw.js, manifest)
+  calls/               open decisions, option parsing, hook bridge
+  docket/              work queue
+bridge/ops-hook.mjs    Claude Code hook that delivers answers from Calls
+public/                PWA (index.html, app.js, feed.js, calls.js, docket.js, styles.css, sw.js, manifest)
 unraid/                Unraid Docker template
 ```
 
