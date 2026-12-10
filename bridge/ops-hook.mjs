@@ -10,6 +10,11 @@
 //                         Claude keeps going with your answer as its input
 //   PermissionRequest  -> allow / deny (with your note as the message)
 //
+// Agent Inboxes: when a session ends its turn without a question, the hook
+// also asks the console for the next task you queued for this agent (and this
+// project, if you picked one) and hands it to Claude as its next instruction.
+// The final message of the turn after that is recorded as the task's result.
+//
 // If the console can't be reached, the question isn't really a question, you
 // dismiss it, or nobody answers before OPS_WAIT_SECONDS, the hook exits
 // quietly and Claude Code behaves exactly as it would without it.
@@ -22,6 +27,9 @@
 //   OPS_WAIT_SECONDS        how long a question waits for you (default 540)
 //   OPS_PERMISSION_WAIT     how long a permission prompt waits (default 90)
 //   OPS_AGENT_NAME          label in the console (default "Claude Code")
+//   OPS_AGENT_ID            which Agent Inbox to read (default "claude", the
+//                           id of the Claude Code card on the dashboard)
+//   OPS_INBOX               set to 0 to never pick up Inbox tasks
 // Needs Node 18+ and nothing else.
 import fs from 'node:fs';
 
@@ -68,6 +76,29 @@ function lastAssistantText(transcriptPath) {
   return '';
 }
 
+// Closes the task this session was working on (its last message is the
+// result) and picks up the next one, if any, as Claude's next instruction.
+async function inbox(input) {
+  if (process.env.OPS_INBOX === '0') return;
+  let r;
+  try {
+    r = await api('POST', '/api/bridge/inbox/claim', {
+      agent_id: process.env.OPS_AGENT_ID || 'claude',
+      session_id: input.session_id,
+      cwd: input.cwd,
+      last_assistant_message: input.last_assistant_message,
+    });
+  } catch {
+    return; // older console without inboxes, or unreachable
+  }
+  if (!r?.task) return;
+  const t = r.task;
+  out({
+    decision: 'block',
+    reason: `New task from the user's ops console inbox${t.project ? ` (project ${t.project})` : ''}:\n\n${t.text}\n\nWork on it now. When you finish, end your turn with a short summary of what you did; that summary is sent back to the console.`,
+  });
+}
+
 async function main() {
   if (!URL_BASE || !TOKEN) out();
   let input = {};
@@ -91,7 +122,10 @@ async function main() {
     tool_input: input.tool_input,
     agent: process.env.OPS_AGENT_NAME || 'Claude Code',
   });
-  if (!reg.wait) out();
+  if (!reg.wait) {
+    if (event === 'Stop') await inbox(input);
+    out();
+  }
 
   const waitSec = event === 'Stop' ? num(process.env.OPS_WAIT_SECONDS, 540) : num(process.env.OPS_PERMISSION_WAIT, 90);
   const deadline = Date.now() + waitSec * 1000;

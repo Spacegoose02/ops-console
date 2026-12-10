@@ -338,7 +338,7 @@ function repoChips() {
 // Tiles for the home grid (public/tiles.js listens for this event).
 const tiles = [
   {
-    id: 'projects', title: 'Projects', icon: '🧭', href: '#projects', order: 40, section: 'repos',
+    id: 'projects', title: 'Projects', icon: '🧭', href: '#projects', order: 40, section: 'working',
     render(s) {
       const repos = s?.collectors?.insights?.data?.repos;
       if (!repos?.length) return null;
@@ -355,7 +355,7 @@ const tiles = [
     },
   },
   {
-    id: 'translations', title: 'Translations', icon: '🌐', href: '#projects', order: 41, section: 'repos',
+    id: 'translations', title: 'Translations', icon: '🌐', href: '#projects', order: 41, section: 'working',
     render(s) {
       const repos = (s?.collectors?.insights?.data?.repos || []).filter((r) => r.i18n);
       if (!repos.length) return null;
@@ -365,7 +365,7 @@ const tiles = [
     },
   },
   {
-    id: 'code', title: 'Local code', icon: '💻', href: '#code', order: 42, section: 'repos',
+    id: 'code', title: 'Local code', icon: '💻', href: '#code', order: 42, section: 'working',
     render(s) {
       const d = s?.collectors?.local?.data;
       if (!d?.configured) return null;
@@ -381,7 +381,7 @@ const tiles = [
     },
   },
   {
-    id: 'disk-offenders', title: 'Disk offenders', icon: '🗄️', href: '#code', order: 43, section: 'repos',
+    id: 'disk-offenders', title: 'Disk offenders', icon: '🗄️', href: '#code', order: 43, section: 'working',
     render(s) {
       const o = s?.collectors?.local?.data?.offenders;
       if (!o?.length) return null;

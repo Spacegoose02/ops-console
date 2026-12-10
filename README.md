@@ -115,6 +115,48 @@ notify.clear('container-down', 'plex'); // recovered: the next failure alerts ag
 
 `key` dedupes (same type and key alert once per repeat window until cleared), `url` is where a tap opens, and `urgent: true` passes quiet hours when that's allowed. Unknown types go under "Other alerts". A collector can also add lines to the digest with an optional `digest(data)` method returning `[{ text, sub?, level: 'ok'|'warn'|'bad', url? }]`; `warn` and `bad` lines land under Failing.
 
+## Stage 5: Watchers, Agent Inboxes, Handoffs and the tile home
+
+The dashboard now opens on three things.
+
+**Watchers** (top bar, tap the title to fold it). One card per agent:
+
+- **Watcher alive / down / not set up.** Alive means the console can still read that agent's activity. Down means its folder or endpoint is gone, or the agent check stopped running.
+- **pending**: Inbox tasks queued for it that it hasn't picked up. **owed**: tasks it picked up and hasn't reported back on. **held**: open Calls from it, where it is holding and waiting on you. Each shows how long the oldest one has waited and turns red past `WATCH_PENDING_OVERDUE_MINUTES` (30), `WATCH_OWED_OVERDUE_MINUTES` (120) or `WATCH_HELD_OVERDUE_MINUTES` (30). A card with anything overdue or a down watcher is highlighted.
+- Under the cards, service pills: the console itself, the collectors (red if any check is failing), the phone alert check, each backup in `BACKUP_PATHS`, and the Claude bridge with the last time the hook called in.
+
+**Working now** is a tile home screen: Calls & Holds, Docket, Agent Feed, Agent Inboxes, Handoffs & Reviews, Digest & Alerts, Usage, Containers & Backups and Repositories, each with a count and a status line. **Hold any tile for 3 seconds** (a bar fills along its bottom), then drag it to a new spot. On a keyboard, focus a tile and press Alt+Arrow. The order is saved on the server, so your phone and desktop match. **Reset tiles** puts the default order back.
+
+**Agent Inboxes** (Inbox tab, or tap an agent's watcher card). Pick an agent, write the task, optionally name the project folder it's for, and send.
+
+- **Claude Code**, with the bridge hook installed: the next Claude Code session that ends its turn without a question (in that project, if you named one) gets the task as its next instruction and keeps working. The next time that session ends its turn, its final message is saved as the task's result and the task moves to Done. You get an "Agent finished work" alert, and the result lands in Handoffs. Nothing else to install; it's the same Stop hook as Calls. Set `OPS_AGENT_ID` in the hook's env if your Claude Code card has a different id than `claude`, or `OPS_INBOX=0` to stop a machine from picking up tasks.
+- **Antigravity and other agents** get a queue. Tap **Copy**, paste it into the agent, and tap **Sent**; tap **Done** when it's finished. Or let a script do it with the bridge token: `GET /api/bridge/inbox?agent=antigravity` lists queued tasks, `POST /api/bridge/inbox/claim` with `{"agent_id":"antigravity"}` takes the oldest one, and `POST /api/bridge/inbox/<id>/report` with `{"result":"..."}` finishes it.
+
+Note that a Claude Code session only picks up tasks when it ends a turn. An idle session that is already sitting at the prompt won't see a task until you type something in it; a new session picks one up at the end of its first turn.
+
+**Handoffs & Reviews** (Handoffs tab) keeps every finished session's end-of-session summary (the model's when there is one) and every Inbox result, one entry per session per day, for `HANDOFF_KEEP_DAYS` (90). Filter by agent or day, search across headlines, what was done, what changed and what needs you, and tick **Reviewed** (or **Mark day reviewed**). The tile counts what you haven't reviewed.
+
+### Adding tiles from another module
+
+```js
+import { registerTile } from '/tiles.js';
+
+registerTile({
+  id: 'decisions',           // stable: it's the saved layout key
+  title: 'Decisions Log',
+  icon: '🗂️',
+  href: '#decisions',
+  order: 65,                 // default position; built-ins use 10..90
+  section: 'working',        // or your own, named with registerSection({ id, title, order })
+  render(state) {            // state = /api/state; return null to hide the tile
+    const d = state.knowledge?.decisions;
+    return d ? { count: d.total, line: `${d.last7d} this week`, tone: 'ok', sub: 'Searchable decisions' } : null;
+  },
+});
+```
+
+`render` returns `{ count, badgeTone, line, tone, sub }`; tones are `ok`, `warn`, `bad` or `info`, and all text is escaped. A classic script can use `(window.__opsTiles ||= []).push(def)` instead, in any load order.
+
 ## Deploy on Unraid
 
 ### 1. Create a read-only GitHub token
@@ -333,6 +375,8 @@ All settings are environment variables; see `.env.example` for the full list.
 | `SUMMARY_TIMEOUT_SECONDS` / `SUMMARY_BACKFILL_HOURS` | `120` / `24` | Per-call timeout, and how far back to summarize on first start. |
 | `BRIDGE_TOKEN` | – | Turns on `/api/bridge/*` for the Claude Code hook. Empty = Calls is triage only. |
 | `CALLS_KEEP_DAYS` / `DOCKET_KEEP_DAYS` | `14` / `30` | How long decided calls and finished Docket items are kept. |
+| `INBOX_KEEP_DAYS` / `HANDOFF_KEEP_DAYS` | `30` / `90` | How long finished Inbox tasks and Handoffs entries are kept. |
+| `WATCH_PENDING_OVERDUE_MINUTES` / `WATCH_OWED_OVERDUE_MINUTES` / `WATCH_HELD_OVERDUE_MINUTES` | `30` / `120` / `30` | When the Watchers counts turn overdue. |
 | `DISK_CRIT_PERCENT` | `95` | Second, urgent disk alert. |
 | `DIGEST_TIME`, `NOTIFY_TZ` | `08:00`, `$TZ` or `America/New_York` | First-run defaults for the digest; change them later in the Digest tab. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | generated | Only to reuse keys from elsewhere (web-push format). Otherwise kept in `/data/vapid.json`. |
@@ -387,12 +431,15 @@ server/
   feed/                transcript parsing, classification, done-marks
   calls/               open decisions, option parsing, hook bridge
   docket/              work queue
+  inbox/               Agent Inboxes: tasks sent to agents, claim/report
+  handoffs/            dated end-of-session summaries and task results
+  watchers/            the Watchers bar (pure function of the other modules)
   notify/              web push (webpush.mjs), notify() bus, watch (alerts from collectors), digest
   usage/               Claude usage from transcripts + exact status line reports
   health/              Docker containers (read-only API client) and backup freshness
 bridge/ops-hook.mjs    Claude Code hook that delivers answers from Calls
 bridge/ops-statusline.mjs  Claude Code status line that reports exact plan usage
-public/                PWA (index.html, app.js, feed.js, calls.js, docket.js, usage.js, health.js, digest.js, styles.css, sw.js, manifest)
+public/                PWA (index.html, app.js, tiles.js, watchers.js, feed.js, calls.js, docket.js, inbox.js, handoffs.js, usage.js, health.js, digest.js, styles.css, sw.js, manifest)
 unraid/                Unraid Docker template
 ```
 

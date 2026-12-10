@@ -105,6 +105,17 @@ export function loadConfig() {
     },
     calls: { keepDays: int(env.CALLS_KEEP_DAYS, 14) },
     docket: { keepDays: int(env.DOCKET_KEEP_DAYS, 30) },
+    // Agent Inboxes: tasks sent from the console. Finished tasks are
+    // forgotten after INBOX_KEEP_DAYS (they stay in Handoffs).
+    inbox: { keepDays: int(env.INBOX_KEEP_DAYS, 30) },
+    // Handoffs & Reviews: dated end-of-session summaries per agent.
+    handoffs: { keepDays: int(env.HANDOFF_KEEP_DAYS, 90) },
+    // Watchers bar: when pending / owed / held counts turn overdue.
+    watchers: {
+      pendingMinutes: Math.max(1, int(env.WATCH_PENDING_OVERDUE_MINUTES, 30)),
+      owedMinutes: Math.max(1, int(env.WATCH_OWED_OVERDUE_MINUTES, 120)),
+      heldMinutes: Math.max(1, int(env.WATCH_HELD_OVERDUE_MINUTES, 30)),
+    },
 
     // Stage 4: Web Push. Keys are generated into /data/vapid.json on first
     // start; set both VAPID_* vars only to reuse keys from elsewhere.
