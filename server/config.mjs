@@ -123,6 +123,35 @@ export function loadConfig() {
       keepDays: int(env.SUMMARY_KEEP_DAYS, 14),
     },
 
+    // Docs & PDFs and the Live Wiki, indexed from GitHub with the same token.
+    docs: {
+      refreshSeconds: Math.max(120, int(env.DOCS_REFRESH_SECONDS, 900)),
+      fetchPerRun: Math.max(10, int(env.DOCS_FETCH_PER_RUN, 300)), // Markdown blobs per run (rate limit)
+      maxMarkdownBytes: int(env.DOCS_MAX_MD_KB, 1024) * 1024,
+      maxIndexChars: int(env.DOCS_MAX_INDEX_CHARS, 200_000),
+      maxPdfMb: int(env.DOCS_MAX_PDF_MB, 50),
+      maxFilesPerRepo: int(env.DOCS_MAX_FILES_PER_REPO, 2000),
+      cacheMb: Math.max(50, int(env.DOCS_CACHE_MB, 1024)),
+      includeArchived: bool(env.DOCS_INCLUDE_ARCHIVED, false),
+      // Folder names skipped anywhere in a path.
+      skip: env.DOCS_SKIP ? list(env.DOCS_SKIP).map((s) => (s.endsWith('/') ? s : `${s}/`)) : undefined,
+    },
+    wiki: {
+      enabled: bool(env.WIKI_GIT, true), // shallow-clone GitHub wikis with git
+      refreshHours: Math.max(1, int(env.WIKI_REFRESH_HOURS, 6)),
+      intervalSeconds: 600,
+      syncPerRun: Math.max(1, int(env.WIKI_SYNC_PER_RUN, 10)),
+    },
+    // Search across decisions, docs, wikis and past agent chats.
+    search: {
+      chatDays: int(env.SEARCH_CHAT_DAYS, 90),
+      chatTailBytes: int(env.SEARCH_CHAT_TAIL_KB, 4096) * 1024,
+      chatMaxChars: int(env.SEARCH_CHAT_MAX_CHARS, 48_000),
+      chatMaxSessions: int(env.SEARCH_CHAT_MAX_SESSIONS, 1500),
+      chatParsePerRun: Math.max(5, int(env.SEARCH_CHAT_PARSE_PER_RUN, 60)),
+      chatRefreshSeconds: Math.max(60, int(env.SEARCH_CHAT_REFRESH_SECONDS, 300)),
+    },
+
     feed: {
       windowHours: int(env.FEED_WINDOW_HOURS, 48),
       tailBytes: int(env.FEED_TAIL_KB, 1024) * 1024,

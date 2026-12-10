@@ -14,6 +14,7 @@ import { createDocket } from './docket/index.mjs';
 import { dropPrivileges } from './lib/privileges.mjs';
 import { createUsage } from './usage/index.mjs';
 import { createHealth, resolveDockerHost } from './health/index.mjs';
+import { createKnowledge } from './knowledge/index.mjs';
 import fs from 'node:fs/promises';
 
 const config = loadConfig();
@@ -59,11 +60,28 @@ const usage = createUsage(config, store);
 scheduler.register(usage.collector);
 const health = createHealth(config, store);
 scheduler.register(health.collector);
+// Decisions Log, Docs & PDFs, Live Wiki and search.
+const knowledge = createKnowledge(config, store, { getRepos: () => scheduler.state.github?.data?.repos || [] });
+for (const c of knowledge.collectors) scheduler.register(c);
+{
+  // Every settled call lands in the Decisions Log, including older ones still in calls.json.
+  const resolveCall = calls.resolve;
+  calls.resolve = async (...args) => {
+    const r = await resolveCall(...args);
+    await knowledge.decisions.record(r).catch((err) => console.warn(`[decisions] ${err.message}`));
+    return r;
+  };
+  const saved = await store.read('calls', { calls: [] });
+  await knowledge.decisions.backfill(saved?.calls || []);
+}
 // Stage 4: register alert collectors here.
 await scheduler.restore();
 scheduler.start();
 
-const server = createApp({ config, scheduler, auth, feed, calls, docket, usage, health });
+const server = createApp({ config, scheduler, auth, feed, calls, docket, usage, health, knowledge });
+// The docs index needs the repo list; on a first boot that arrives after the
+// first docs run, so run it again once the GitHub collector has had a go.
+setTimeout(() => { scheduler.run('docs').then(() => scheduler.run('wiki')); }, 90_000).unref();
 server.listen(config.port, config.host, () => {
   console.log(`ops-console listening on http://${config.host}:${config.port}`);
   console.log(`  data dir: ${config.dataDir}`);
@@ -74,6 +92,7 @@ server.listen(config.port, config.host, () => {
   console.log(`  gemini:   ${config.agents.geminiDir || `(GEMINI_DIR empty, will try ${config.agents.geminiDefaultDir})`}`);
   console.log(`  docker:   ${dockerHost || 'off (mount /var/run/docker.sock read-only or set DOCKER_HOST)'}`);
   console.log(`  backups:  ${config.health.backups.map((b) => b.label).join(', ') || 'none (set BACKUP_PATHS)'}`);
+  console.log(`  docs:     ${config.github.token ? `every ${config.docs.refreshSeconds}s, wikis ${config.wiki.enabled ? 'via git' : 'off'}` : 'off (needs GITHUB_TOKEN)'}`);
   console.log(`  summary:  ${summarizer.enabled ? `${config.summary.model} via ${config.summary.url}` : 'heuristic (set SUMMARY_LLM_URL and SUMMARY_LLM_MODEL for model summaries)'}`);
 });
 

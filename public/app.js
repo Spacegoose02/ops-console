@@ -211,9 +211,10 @@ function showRepo(fullName) {
 
 // Views: #feed, #calls, #docket, anything else is the dashboard. Each view's
 // module starts and stops its own polling on hashchange.
-const VIEWS = ['dashboard', 'feed', 'calls', 'docket'];
+const VIEWS = ['dashboard', 'feed', 'calls', 'docket', 'decisions', 'docs', 'wiki'];
 function showView() {
-  const h = location.hash.slice(1);
+  // "#docs/owner/repo/file.md" and "#decisions?q=…" belong to their view.
+  const h = location.hash.slice(1).split(/[/?]/)[0];
   const v = VIEWS.includes(h) ? h : 'dashboard';
   for (const name of VIEWS) $(`#view-${name}`).hidden = name !== v;
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.view === v));

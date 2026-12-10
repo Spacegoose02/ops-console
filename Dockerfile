@@ -6,6 +6,9 @@ ENV NODE_ENV=production \
     PORT=4173 \
     DATA_DIR=/data
 
+# git: shallow clones of GitHub wikis for the Live Wiki (no other use).
+RUN apk add --no-cache git
+
 WORKDIR /app
 # No npm install: the app has zero runtime dependencies.
 COPY package.json ./
