@@ -10,12 +10,12 @@ It is deliberately small: Node.js with zero npm dependencies, no database (state
 | --- | --- |
 | Repositories | Every repo the token can see, found through the GitHub API. Per repo: CI state on the default branch, last commit, open PRs and issues, and each branch's ahead/behind count against the default branch. Filter, sort by "needs attention", and a details sheet per repo. |
 | Server | Free space for each mount you list in `DISK_PATHS`, host memory, load average and uptime. |
-| Agents | Pluggable adapters. Claude Code and Gemini CLI show recent session activity from a read-only mount of their folders. Ollama and any OpenAI-compatible server (LM Studio, vLLM, llama.cpp) show reachability and models. |
+| Agents | Pluggable adapters. Claude Code, Gemini CLI and Antigravity show recent session activity from a read-only mount of their folders. Ollama and any OpenAI-compatible server (LM Studio, vLLM, llama.cpp) show reachability and models. |
 | PWA | Add to Home Screen on iOS or Android. Opens full screen, caches the app shell, privacy toggle (◉) blurs names for screenshots. |
 
 ## Stage 2: the Feed
 
-The **Feed** tab reads recent session transcripts from every agent that supports it (Claude Code and Gemini CLI today) and sorts what happened:
+The **Feed** tab reads recent session transcripts from every agent that supports it (Claude Code, Gemini CLI and Antigravity today) and sorts what happened:
 
 | Category | What lands there |
 | --- | --- |
@@ -121,11 +121,14 @@ Agents are adapters in `server/agents/`. Copy `agents.example.json` to `/mnt/use
 { "agents": [
   { "id": "claude", "type": "claude-code", "name": "Claude Code", "dir": "/agents/claude" },
   { "id": "gemini", "type": "gemini-cli", "name": "Gemini", "dir": "/agents/gemini" },
+  { "id": "antigravity", "type": "antigravity", "name": "Antigravity", "dir": "/agents/gemini" },
   { "id": "ollama", "type": "ollama", "name": "Local LLM", "url": "http://192.168.1.50:11434" }
 ] }
 ```
 
 Claude Code and Gemini CLI write their session files on whichever machine runs them. If that's your desktop rather than the Unraid box, sync `~/.claude/projects` and `~/.gemini/tmp` to a share (Syncthing works well) and mount that share read-only at `/agents/...`. The adapters only read directory listings and file times in stage 1; they never open transcripts.
+
+Antigravity keeps its conversation index in `~/.gemini/antigravity/conversation_summaries.db`. Mounting `~/.gemini` at `/agents/gemini` is enough: the console adds an Antigravity card when it finds that file, and a Gemini CLI card only when `~/.gemini/tmp` exists. It reads titles and the text of your messages and the agent's replies from that index (from a private copy, since the mount is read-only). Tool calls and images aren't in the index, so they don't show.
 
 To add a provider, write `server/agents/<name>.mjs` exporting a factory that returns `{ status() }` (and optionally `sessions()` for the Feed, returning files plus a `parse()` that yields normalized events; see `server/feed/parse.mjs`), and register it in `AGENT_TYPES` in `server/agents/index.mjs`.
 

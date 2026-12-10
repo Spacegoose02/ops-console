@@ -1,4 +1,4 @@
-// Gemini CLI (and tools built on it, such as Antigravity) keep per-project
+// Gemini CLI keeps per-project
 // session data under ~/.gemini/tmp/<project-hash>/. Mount ~/.gemini
 // read-only and set GEMINI_DIR (or "dir" in agents.json).
 import path from 'node:path';
