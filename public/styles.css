@@ -288,3 +288,7 @@ select.wide { min-width: min(100%, 420px); }
 a.pill { text-decoration: none; }
 #project .grid, #clones { align-items: start; }
 .chips.flags { margin-top: 4px; }
+/* Sync */
+.badge.warn { background: var(--warn); color: #111; }
+#sync-stats { margin: 10px 0; }
+#view-sync .card-actions:empty { display: none; }

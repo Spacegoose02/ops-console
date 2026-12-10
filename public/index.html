@@ -29,6 +29,7 @@
       <a href="#digest" data-view="digest" class="tab">Digest</a>
       <a href="#projects" data-view="projects" class="tab">Projects</a>
       <a href="#code" data-view="code" class="tab">Code</a>
+      <a href="#sync" data-view="sync" class="tab">Sync <span id="sync-badge" class="badge warn" hidden></span></a>
     </nav>
     <div class="actions">
       <span id="live" class="pill">connecting…</span>
@@ -202,6 +203,30 @@
     </section>
   </main>
 
+  <main id="view-sync" hidden>
+    <section class="panel">
+      <div class="panel-head"><h2>GitHub ↔ Forgejo</h2><span class="muted" id="sync-meta"></span></div>
+      <div id="sync-setup" class="hint" hidden></div>
+      <div class="toolbar" id="sync-controls" hidden>
+        <div class="chipset" id="sync-direction" role="group" aria-label="Sync direction">
+          <button data-direction="github-to-forgejo" class="chip-btn">GitHub → Forgejo</button>
+          <button data-direction="off" class="chip-btn">Watch only</button>
+        </div>
+        <label class="check"><input type="checkbox" id="sync-auto"> Auto-sync mirrors that fall behind</label>
+        <div class="chipset" id="sync-filter" role="group" aria-label="Show">
+          <button data-show="drift" class="chip-btn on">Out of sync</button>
+          <button data-show="all" class="chip-btn">All</button>
+        </div>
+      </div>
+      <section id="sync-stats" class="stats"></section>
+      <div class="grid two" id="sync-pairs"></div>
+    </section>
+    <section class="panel" id="sync-missing-panel" hidden>
+      <div class="panel-head"><h2>Only on one side</h2><span class="muted" id="sync-missing-meta"></span></div>
+      <div class="grid two" id="sync-missing"></div>
+    </section>
+  </main>
+
   <dialog id="docket-dialog">
     <form id="docket-edit" method="dialog" class="edit-form">
       <label>Title <input name="title" maxlength="300" required></label>
@@ -241,5 +266,6 @@
   <script type="module" src="/projects.js"></script>
   <script type="module" src="/usage.js"></script>
   <script type="module" src="/health.js"></script>
+  <script type="module" src="/sync.js"></script>
 </body>
 </html>
