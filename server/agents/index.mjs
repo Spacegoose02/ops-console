@@ -7,14 +7,17 @@
 // here and one entry in AGENT_TYPES. Later stages extend the contract with
 // optional feed() (stage 2: session transcripts) and quota() methods.
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import { claudeCode } from './claude-code.mjs';
 import { geminiCli } from './gemini-cli.mjs';
+import { antigravity, findAntigravityDb } from './antigravity.mjs';
 import { ollama } from './ollama.mjs';
 import { openaiCompatible } from './openai-compatible.mjs';
 
 export const AGENT_TYPES = {
   'claude-code': claudeCode,
   'gemini-cli': geminiCli,
+  antigravity,
   ollama,
   'openai-compatible': openaiCompatible,
 };
@@ -38,9 +41,15 @@ export async function loadAgentDefinitions(cfg) {
   } catch (err) {
     if (err.code !== 'ENOENT') console.warn(`[agents] could not read ${cfg.configFile}: ${err.message}`);
   }
+  // ~/.gemini can hold Gemini CLI sessions (tmp/), Antigravity's index
+  // (antigravity/), or both. Show a card for each one that is there.
+  const geminiDir = await resolveAgentDir(cfg.geminiDir, cfg.geminiDefaultDir);
+  const hasAntigravity = Boolean(await findAntigravityDb(geminiDir));
+  const hasGeminiCli = geminiDir ? await isDir(path.join(geminiDir, 'tmp')) : false;
   return [
     { id: 'claude', type: 'claude-code', name: 'Claude Code', dir: await resolveAgentDir(cfg.claudeDir, cfg.claudeDefaultDir) },
-    { id: 'gemini', type: 'gemini-cli', name: 'Gemini', dir: await resolveAgentDir(cfg.geminiDir, cfg.geminiDefaultDir) },
+    ...(hasGeminiCli || !hasAntigravity ? [{ id: 'gemini', type: 'gemini-cli', name: 'Gemini', dir: geminiDir }] : []),
+    ...(hasAntigravity ? [{ id: 'antigravity', type: 'antigravity', name: 'Antigravity', dir: geminiDir }] : []),
     ...(cfg.ollamaUrl ? [{ id: 'ollama', type: 'ollama', name: 'Local LLM (Ollama)', url: cfg.ollamaUrl }] : []),
   ];
 }
