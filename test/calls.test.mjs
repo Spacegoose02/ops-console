@@ -229,6 +229,19 @@ test('hook (Antigravity): reads the last agent message from the transcript', asy
   await fs.appendFile(t, `${JSON.stringify({ role: 'user', content: 'orange' })}\n`);
   assert.equal(antigravityLastAgentText(t), '');
   assert.equal(antigravityLastAgentText(path.join(dir, 'missing.jsonl')), '');
+
+  // The shape Antigravity 2.x actually writes.
+  const real = path.join(dir, 'real.jsonl');
+  await fs.writeFile(
+    real,
+    [
+      { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', status: 'DONE', content: '<USER_REQUEST>\nAsk me a yes/no question\n</USER_REQUEST>' },
+      { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', model: 'gemini', content: 'Do you prefer coffee over tea?' },
+    ].map((x) => JSON.stringify(x)).join('\n') + '\n',
+  );
+  assert.equal(antigravityLastAgentText(real), 'Do you prefer coffee over tea?');
+  await fs.appendFile(real, `${JSON.stringify({ step_index: 2, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', content: 'answer: Yes' })}\n`);
+  assert.equal(antigravityLastAgentText(real), 'Do you prefer coffee over tea?');
 });
 
 test('hook (Antigravity): Stop continues with your answer; ask_question gets it as the reason', async () => {

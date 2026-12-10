@@ -208,6 +208,13 @@ export function antigravityLastAgentText(transcriptPath) {
       continue;
     }
     if (!d || typeof d !== 'object') continue;
+    // The format seen in Antigravity 2.x: one step per line,
+    // {"source":"MODEL"|"USER_EXPLICIT"|"SYSTEM", "type":"PLANNER_RESPONSE"|..., "content":"..."}.
+    if (typeof d.source === 'string' && typeof d.content === 'string') {
+      if (/^USER/i.test(d.source)) return '';
+      if (d.source === 'MODEL' && d.type === 'PLANNER_RESPONSE' && d.content.trim()) return d.content.trim();
+      continue;
+    }
     const role = agRole(d);
     if (AG_USER.test(role)) return ''; // the user spoke last: no agent message to relay
     if (AG_SKIP.test(role) && !/planner|model|assistant|agent|response/i.test(role)) continue;
