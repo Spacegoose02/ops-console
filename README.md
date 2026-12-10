@@ -80,6 +80,35 @@ How it behaves:
 - **PermissionRequest** is optional. It sends the matched prompts to your phone for up to `OPS_PERMISSION_WAIT` seconds (default 90). While it waits, the prompt doesn't show in the terminal, so keep the matcher narrow or leave this hook out if you mostly sit at the desk.
 - If the console is unreachable, the call is dismissed, or the wait runs out, the hook exits quietly and Claude Code behaves exactly as if it weren't installed. The call then stays in Calls as triage.
 
+### Answer Antigravity from Calls
+
+The same `ops-hook.mjs` works as a Google Antigravity hook (App, IDE or CLI). Antigravity hooks can't set environment variables, so the hook reads `OPS_URL` and `OPS_BRIDGE_TOKEN` from the `env` block of `~/.claude/settings.json` if Claude Code is set up on that machine, or else from `~/.ops-console.json`:
+
+```json
+{ "url": "http://192.168.1.10:4173", "token": "<same as BRIDGE_TOKEN>" }
+```
+
+Then create `~/.gemini/config/hooks.json` (merge into it if it exists), and fully restart Antigravity:
+
+```json
+{
+  "ops-console": {
+    "Stop": [
+      { "type": "command", "command": "node ~/.claude/ops-hook.mjs", "timeout": 600 }
+    ],
+    "PreToolUse": [
+      { "matcher": "ask_question", "hooks": [{ "type": "command", "command": "node ~/.claude/ops-hook.mjs", "timeout": 120 }] }
+    ]
+  }
+}
+```
+
+On Windows, write the full path (`C:/Users/<you>/.claude/ops-hook.mjs`). Set `timeout` explicitly: Antigravity's default is 30 seconds, which would cut the wait short.
+
+- **Stop** fires when the agent's turn ends. Antigravity doesn't pass the last message, so the hook reads it from the conversation's `transcript.jsonl` (or, failing that, from `conversation_summaries.db`). If it's a question, it shows up in Calls as **live** from **Antigravity**, and your tap comes back as `{"decision":"continue"}` with your answer. Turns that were cancelled, errored, or still have background work running are left alone.
+- **PreToolUse on `ask_question`** sends Antigravity's multiple-choice questions to your phone for up to `OPS_PERMISSION_WAIT` seconds. Your tap answers it (the tool call is skipped and the agent gets your answer instead). If you don't answer, the question shows in Antigravity as usual.
+- Like the Claude Code hook, anything unexpected (console unreachable, dismissed, timed out) lets Antigravity carry on as if the hook weren't there.
+
 Agents can also queue work with the same token: `POST /api/bridge/docket` with `{"title": "...", "project": "...", "agent": "..."}`, and read the queue with `GET /api/bridge/docket?status=todo`.
 
 ## Stage 4: Phone alerts & the morning digest
