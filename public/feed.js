@@ -113,7 +113,7 @@ function render() {
       </div>
       ${s.title ? `<div class="muted pii">${esc(s.title)}</div>` : ''}
       ${s.lastPrompt ? `<div class="you pii"><span class="k">You:</span> ${esc(s.lastPrompt)}</div>` : ''}
-      ${s.summary ? `<div class="msg clamp pii">${esc(s.summary.text || s.summary.title)}</div>` : '<div class="muted">No summary yet</div>'}
+      ${sessionSummary(s)}
       ${s.error ? `<div class="error">${esc(s.error)}</div>` : ''}
       <div class="row"><span class="k">${ago(s.lastActivity)}</span>
         <span class="chips">
@@ -122,6 +122,26 @@ function render() {
       </div>
       <button class="link" data-open="${esc(s.key)}">Timeline</button>
     </div>`).join('') || '<div class="empty">No sessions match. Mount your agent folders and set CLAUDE_DIR / GEMINI_DIR to see them here.</div>';
+}
+
+// One "what happened" block per finished session: the model's summary when
+// there is one, otherwise the heuristic. While working, show the latest update.
+function sessionSummary(s) {
+  const x = s.sessionSummary;
+  if (!x) {
+    if (s.summary) return `<div class="msg clamp pii">${esc(s.summary.text || s.summary.title)}</div>`;
+    return '<div class="muted">No summary yet</div>';
+  }
+  const list = (label, items, cls = '') => (items?.length
+    ? `<div class="sum-row ${cls}"><span class="k">${label}</span><ul>${items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>`
+    : '');
+  const tag = x.source === 'model' ? 'AI summary' : s.aiSummaryPending ? 'Summarizing…' : 'Summary';
+  return `<div class="session-sum pii">
+      <div class="sum-head"><span class="sum-tag ${x.source}">${tag}</span><strong>${esc(x.headline)}</strong></div>
+      ${list('Done', x.done, x.source === 'heuristic' ? 'clamp' : '')}
+      ${list('Changed', x.changed)}
+      ${list('Needs you', x.needsYou, 'needs')}
+    </div>`;
 }
 
 async function showSession(key) {

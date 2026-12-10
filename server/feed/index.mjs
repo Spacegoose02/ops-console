@@ -6,10 +6,11 @@ import crypto from 'node:crypto';
 import { AGENT_TYPES, loadAgentDefinitions } from '../agents/index.mjs';
 import { cachedParse, redact } from './read.mjs';
 import { classifySession } from './classify.mjs';
+import { heuristicSummary, formatSummary } from '../summary/index.mjs';
 
 const ACKS = 'feed-acks';
 
-export function createFeed(config, store) {
+export function createFeed(config, store, { summarizer = null } = {}) {
   const cfg = config.feed;
   let acks = {};
   const loaded = store.read(ACKS, {}).then((v) => {
@@ -31,6 +32,7 @@ export function createFeed(config, store) {
 
   async function run() {
     await loaded;
+    await summarizer?.ready;
     const defs = (await loadAgentDefinitions(config.agents)).filter((d) => d.enabled !== false);
     const sinceMs = Date.now() - cfg.windowHours * 3600_000;
     const candidates = [];
@@ -59,8 +61,10 @@ export function createFeed(config, store) {
       const result = classifySession(parsed.events, { lastModified: c.mtime });
       const key = keyFor(c);
       const entries = result.entries.slice(-cfg.maxEntriesPerSession).map((e) => sanitizeEntry({ ...e, id: `${key}:${e.id}` }));
-      sessions.push({
+      const session = {
         key,
+        // Changes whenever the transcript does; summaries are cached against it.
+        stamp: `${c.mtime}:${c.size ?? ''}`,
         agentId: c.agentId,
         agentName: c.agentName,
         kind: c.kind,
@@ -75,16 +79,39 @@ export function createFeed(config, store) {
         summary: result.summary ? sanitizeEntry(result.summary) : null,
         lastPrompt: result.lastPrompt ? redact(result.lastPrompt) : null,
         counts: result.counts,
+        digestSummary: sanitizeSummary(heuristicSummary(result)),
         entries,
-      });
+      };
+      sessions.push(session);
+      summarizer?.consider(session, result, { project: session.project, branch: session.branch, title: session.title });
     }
     return { sessions, windowHours: cfg.windowHours };
+  }
+
+  function sanitizeSummary(x) {
+    const r = (v) => redact(v);
+    return { ...x, headline: r(x.headline), done: x.done.map(r), changed: x.changed.map(r), needsYou: x.needsYou.map(r) };
+  }
+
+  // End-of-session summary: the model's when there is one for this exact
+  // transcript, otherwise the heuristic one (only once the session stopped).
+  function withSummary(s) {
+    const ai = summarizer && s.stamp ? summarizer.lookup(s) : { summary: null, pending: false };
+    const finished = s.status !== 'working' && s.status !== 'error';
+    const sessionSummary = ai.summary ? sanitizeSummary(ai.summary) : finished ? s.digestSummary || null : null;
+    return {
+      ...s,
+      sessionSummary,
+      aiSummary: ai.summary ? formatSummary(sessionSummary) : null,
+      aiSummaryPending: ai.pending,
+    };
   }
 
   // Applies "done" marks. Called on every read so marks show up immediately.
   function view(data) {
     if (!data) return data;
-    const sessions = data.sessions.map((s) => {
+    const sessions = data.sessions.map((s0) => {
+      const s = withSummary(s0);
       const acked = Boolean(s.needsYou && acks[s.needsYou.id]);
       return { ...s, needsYou: s.needsYou ? { ...s.needsYou, acked } : null, status: s.status === 'needs-you' && acked ? 'idle' : s.status };
     });
@@ -97,7 +124,7 @@ export function createFeed(config, store) {
       if (s.status === 'working') totals.working += 1;
       totals.key24h += s.entries.filter((e) => e.category === 'key' && Date.parse(e.ts) > dayAgo).length;
     }
-    return { ...data, sessions, needsYou, totals };
+    return { ...data, sessions, needsYou, totals, summaries: summarizer ? summarizer.status() : { enabled: false } };
   }
 
   return {
@@ -111,6 +138,7 @@ export function createFeed(config, store) {
         if (!v) return v;
         return {
           totals: v.totals,
+          summaries: v.summaries,
           needsYou: v.needsYou.slice(0, 20),
           sessions: v.sessions.slice(0, 12).map(({ entries, ...rest }) => rest),
         };

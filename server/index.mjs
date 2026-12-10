@@ -8,6 +8,7 @@ import { createGitHubCollector } from './collectors/github.mjs';
 import { createSystemCollector } from './collectors/system.mjs';
 import { createAgentsCollector } from './agents/index.mjs';
 import { createFeed } from './feed/index.mjs';
+import { createSummarizer } from './summary/index.mjs';
 import { createCalls } from './calls/index.mjs';
 import { createDocket } from './docket/index.mjs';
 import { dropPrivileges } from './lib/privileges.mjs';
@@ -31,7 +32,11 @@ const scheduler = new Scheduler(store);
 scheduler.register(createGitHubCollector(config));
 scheduler.register(createSystemCollector(config));
 scheduler.register(createAgentsCollector(config));
-const feed = createFeed(config, store);
+// Push notifications live in server/notify/bus.mjs once that stage is in;
+// until then summaries just skip the "work finished" push.
+const notifyBus = await import('./notify/bus.mjs').catch(() => null);
+const summarizer = createSummarizer(config.summary, store, { notify: notifyBus?.notify });
+const feed = createFeed(config, store, { summarizer });
 scheduler.register(feed.collector);
 const docket = createDocket(store, config.docket);
 const calls = createCalls({
@@ -54,6 +59,7 @@ server.listen(config.port, config.host, () => {
   console.log(`  claude:   ${config.agents.claudeDir || `(CLAUDE_DIR empty, will try ${config.agents.claudeDefaultDir})`}`);
   console.log(`  bridge:   ${config.bridge.token ? 'on (Claude Code hook can deliver answers)' : 'off (set BRIDGE_TOKEN to answer agents live)'}`);
   console.log(`  gemini:   ${config.agents.geminiDir || `(GEMINI_DIR empty, will try ${config.agents.geminiDefaultDir})`}`);
+  console.log(`  summary:  ${summarizer.enabled ? `${config.summary.model} via ${config.summary.url}` : 'heuristic (set SUMMARY_LLM_URL and SUMMARY_LLM_MODEL for model summaries)'}`);
 });
 
 for (const sig of ['SIGINT', 'SIGTERM']) {

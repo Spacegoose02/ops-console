@@ -74,6 +74,21 @@ export function loadConfig() {
     calls: { keepDays: int(env.CALLS_KEEP_DAYS, 14) },
     docket: { keepDays: int(env.DOCKET_KEEP_DAYS, 30) },
 
+    // End-of-session summaries. Point SUMMARY_LLM_URL at Ollama
+    // (http://host:11434) or any OpenAI-compatible server (http://host:1234/v1)
+    // and set SUMMARY_LLM_MODEL. Empty = heuristic summaries only. If only the
+    // model is set, OLLAMA_URL is used.
+    summary: {
+      url: (env.SUMMARY_LLM_URL || (env.SUMMARY_LLM_MODEL ? env.OLLAMA_URL : '') || '').trim(),
+      model: (env.SUMMARY_LLM_MODEL || '').trim(),
+      api: (env.SUMMARY_LLM_API || 'auto').trim().toLowerCase(),
+      apiKey: (env.SUMMARY_LLM_KEY || '').trim(),
+      timeoutSeconds: Math.max(10, int(env.SUMMARY_TIMEOUT_SECONDS, 120)),
+      maxInputChars: Math.max(2000, int(env.SUMMARY_MAX_INPUT_CHARS, 12000)),
+      backfillHours: int(env.SUMMARY_BACKFILL_HOURS, 24),
+      keepDays: int(env.SUMMARY_KEEP_DAYS, 14),
+    },
+
     feed: {
       windowHours: int(env.FEED_WINDOW_HOURS, 48),
       tailBytes: int(env.FEED_TAIL_KB, 1024) * 1024,
