@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { buildWatchers } from './watchers/index.mjs';
 
 const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public');
 const VERSION = JSON.parse(
@@ -27,9 +28,39 @@ const TYPES = {
 // the manifest/icons so iOS can install the PWA from the login screen).
 const PUBLIC_PATHS = new Set(['/login', '/login.js', '/api/health', '/styles.css', '/manifest.webmanifest', '/favicon.svg']);
 
-export function createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, sync }) {
+export function createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, inbox, handoffs, alertsTick, layout, sync }) {
   const refreshCooldownMs = 30_000;
   let lastManualRefresh = 0;
+  let bridgeSeenAt = null;
+
+  // Agents you can send Inbox tasks to, and how each one gets them.
+  function inboxAgents() {
+    const list = scheduler.state?.agents?.data?.agents || [];
+    return list
+      .filter((a) => a.state !== 'unconfigured' || a.kind === 'claude-code')
+      .map((a) => ({
+        id: a.id,
+        name: a.name,
+        kind: a.kind,
+        delivery: a.kind === 'claude-code' && config.bridge?.token ? 'bridge' : 'queue',
+      }));
+  }
+
+  async function watchers() {
+    const alerts = notifier ? await notifier.view('') : null;
+    return buildWatchers({
+      agentsState: scheduler.state?.agents || {},
+      agentsIntervalSeconds: scheduler.collectors?.get?.('agents')?.intervalSeconds || 60,
+      inbox: inbox ? inbox.summary() : null,
+      openCalls: calls ? calls.list().open : [],
+      collectors: Object.fromEntries(Object.entries(scheduler.state || {}).map(([id, s]) => [id, { error: s.error }])),
+      health: scheduler.state?.health?.data || null,
+      alerts: alerts ? { devices: alerts.devices.length, held: alerts.held, lastTickAt: alertsTick?.at || null } : null,
+      bridge: calls ? { enabled: Boolean(config.bridge?.token), lastSeenAt: bridgeSeenAt } : null,
+      consoleInfo: { port: config.port, version: VERSION, uptimeSeconds: Math.round(process.uptime()) },
+      thresholds: config.watchers,
+    });
+  }
 
   function clientIp(req) {
     if (config.trustProxy) {
@@ -102,7 +133,29 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
       auth.recordFailure(ip);
       return send(res, 401, { error: 'bad bridge token' });
     }
+    bridgeSeenAt = new Date().toISOString();
     if (p === '/api/bridge/ping') return send(res, 200, { ok: true, version: VERSION });
+    // Agent Inboxes. The Claude Code hook claims on every turn end; other
+    // agents (or your own scripts) can poll GET and claim/report the same way.
+    if (inbox && p === '/api/bridge/inbox' && req.method === 'GET') {
+      const agent = url.searchParams.get('agent') || '';
+      return send(res, 200, { tasks: inbox.list({ agent, status: url.searchParams.get('status') || 'queued' }) });
+    }
+    if (inbox && p === '/api/bridge/inbox/claim' && req.method === 'POST') {
+      const b = await readJson(req, 256 * 1024);
+      return send(res, 200, await inbox.claim({
+        agent: b.agent_id || b.agent,
+        sessionId: b.session_id,
+        cwd: b.cwd,
+        lastMessage: typeof b.last_assistant_message === 'string' ? b.last_assistant_message : '',
+        closeOnly: b.close_only === true,
+      }));
+    }
+    const im = p.match(/^\/api\/bridge\/inbox\/(t_[a-f0-9]+)\/report$/);
+    if (inbox && im && req.method === 'POST') {
+      const b = await readJson(req, 256 * 1024);
+      return send(res, 200, await inbox.report(im[1], { status: b.status || 'done', result: typeof b.result === 'string' ? b.result : '' }));
+    }
     // Claude Code status line (bridge/ops-statusline.mjs): exact rate limits.
     if (p === '/api/bridge/usage' && req.method === 'POST' && usage) {
       return send(res, 200, await usage.report(await readJson(req, 64 * 1024)));
@@ -205,6 +258,9 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
         docket: docket ? docket.summary() : null,
         bridge: Boolean(config.bridge?.token),
         digest: digest ? (await digest.list()).items[0]?.headline || null : null,
+        inbox: inbox ? inbox.summary() : null,
+        handoffs: handoffs ? handoffs.summary() : null,
+        watchers: await watchers(),
       });
     }
 
@@ -296,6 +352,50 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
         return send(res, 200, await digest.run({ push: body.push === true }));
       }
     }
+    // Agent Inboxes
+    if (inbox && p === '/api/inbox') {
+      if (req.method === 'GET') {
+        return send(res, 200, { tasks: inbox.list(), agents: inboxAgents(), summary: inbox.summary(), bridge: Boolean(config.bridge?.token) });
+      }
+      if (req.method === 'POST') return send(res, 200, await inbox.add(await readJson(req, 64 * 1024), { agents: inboxAgents() }));
+    }
+    m = p.match(/^\/api\/inbox\/(t_[a-f0-9]+)$/);
+    if (inbox && m) {
+      if (req.method === 'POST') return send(res, 200, await inbox.update(m[1], await readJson(req, 64 * 1024)));
+      if (req.method === 'DELETE') return send(res, 200, await inbox.remove(m[1]));
+    }
+
+    // Handoffs & Reviews
+    if (handoffs && p === '/api/handoffs' && req.method === 'GET') {
+      const sp = url.searchParams;
+      return send(res, 200, handoffs.query({
+        agent: sp.get('agent') || '',
+        day: sp.get('day') || '',
+        q: (sp.get('q') || '').slice(0, 200),
+        unreviewed: sp.get('unreviewed') === '1',
+        limit: Number(sp.get('limit')) || 200,
+      }));
+    }
+    if (handoffs && p === '/api/handoffs/review' && req.method === 'POST') {
+      const body = await readJson(req, 64 * 1024);
+      const ids = (Array.isArray(body.ids) ? body.ids : []).filter((x) => typeof x === 'string' && x.length < 300).slice(0, 1000);
+      if (!ids.length) return send(res, 400, { error: 'ids required' });
+      return send(res, 200, await handoffs.review(ids, body.reviewed !== false));
+    }
+
+    // Tile home layout
+    if (layout && p === '/api/layout') {
+      if (req.method === 'GET') return send(res, 200, await layout.get());
+      if (req.method === 'PUT') {
+        const body = await readJson(req, 16 * 1024);
+        return send(res, 200, await layout.set(body.section || 'working', body.order));
+      }
+      if (req.method === 'DELETE') {
+        await readJson(req);
+        return send(res, 200, await layout.reset(url.searchParams.get('section') || ''));
+      }
+    }
+
     // GitHub <-> Forgejo sync.
     if (sync && p === '/api/sync' && req.method === 'GET') {
       const st = scheduler.state.sync || {};
