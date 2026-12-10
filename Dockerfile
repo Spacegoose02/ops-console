@@ -7,6 +7,8 @@ ENV NODE_ENV=production \
     DATA_DIR=/data
 
 WORKDIR /app
+# git reads the local clones in /code (read-only; nothing is fetched or written).
+RUN apk add --no-cache git
 # No npm install: the app has zero runtime dependencies.
 COPY package.json ./
 COPY server ./server

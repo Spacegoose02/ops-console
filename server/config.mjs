@@ -135,6 +135,33 @@ export function loadConfig() {
       keepDays: int(env.SUMMARY_KEEP_DAYS, 14),
     },
 
+    // Per-repo insights (translations, builds, size, velocity, checklist).
+    insights: {
+      refreshSeconds: Math.max(120, int(env.INSIGHTS_REFRESH_SECONDS, 900)),
+      concurrency: Math.max(1, int(env.INSIGHTS_CONCURRENCY, 3)),
+      // Repos keep their last result when fewer API requests than this are left.
+      rateReserve: int(env.INSIGHTS_RATE_RESERVE, 500),
+      baseLocale: (env.I18N_BASE_LOCALE || 'en').trim(),
+      // "*=200,my-app:android=150" in MB. Empty = no limit bars.
+      buildSizeLimits: env.BUILD_SIZE_LIMITS || '',
+    },
+
+    // Local clones from the PC's code folder (mounted read-only) and the
+    // largest-folders list.
+    local: {
+      dir: (env.CODE_DIR ?? '/code').trim(),
+      depth: Math.max(1, int(env.CODE_SCAN_DEPTH, 3)),
+      refreshSeconds: Math.max(300, int(env.LOCAL_REFRESH_SECONDS, 1800)),
+      statusTimeoutMs: Math.max(10, int(env.GIT_STATUS_TIMEOUT_SECONDS, 120)) * 1000,
+      sizeCacheHours: Math.max(0, int(env.SIZE_CACHE_HOURS, 6)),
+      worktreeStaleDays: int(env.WORKTREE_STALE_DAYS, 14),
+      maxEntries: int(env.SIZE_SCAN_MAX_FILES, 3_000_000),
+      maxMinutes: int(env.SIZE_SCAN_MAX_MINUTES, 15),
+      // "Codex logs=/agents/codex/sessions,Renders=/host/mnt/user/art/*"
+      // (a trailing /* lists each subfolder on its own).
+      scanPaths: parseLabeledPaths(env.DISK_SCAN_PATHS),
+    },
+
     feed: {
       windowHours: int(env.FEED_WINDOW_HOURS, 48),
       tailBytes: int(env.FEED_TAIL_KB, 1024) * 1024,

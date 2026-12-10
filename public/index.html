@@ -27,6 +27,8 @@
       <a href="#calls" data-view="calls" class="tab">Calls <span id="calls-badge" class="badge" hidden></span></a>
       <a href="#docket" data-view="docket" class="tab">Docket <span id="docket-badge" class="badge info" hidden></span></a>
       <a href="#digest" data-view="digest" class="tab">Digest</a>
+      <a href="#projects" data-view="projects" class="tab">Projects</a>
+      <a href="#code" data-view="code" class="tab">Code</a>
     </nav>
     <div class="actions">
       <span id="live" class="pill">connecting…</span>
@@ -46,6 +48,11 @@
     <section class="panel" id="usage-panel">
       <div class="panel-head"><h2>Usage</h2><span class="muted" id="usage-meta"></span></div>
       <div class="grid three" id="usage"></div>
+    </section>
+
+    <section class="panel" id="offenders-panel" hidden>
+      <div class="panel-head"><h2>Largest disk offenders</h2><span class="muted" id="offenders-meta"></span><button class="btn ghost small" id="recalc-dash">Recalculate sizes</button></div>
+      <div class="card" id="offenders"></div>
     </section>
 
     <section class="panel" id="health-panel">
@@ -128,6 +135,25 @@
     </section>
   </main>
 
+  <main id="view-projects" hidden>
+    <section class="panel">
+      <div class="panel-head"><h2>Project</h2><span class="muted" id="projects-meta"></span></div>
+      <div class="toolbar"><select id="project-pick" aria-label="Repository" class="wide"></select></div>
+      <div id="project"><div class="empty">Loading…</div></div>
+    </section>
+  </main>
+
+  <main id="view-code" hidden>
+    <section class="panel">
+      <div class="panel-head"><h2>Largest disk offenders</h2><span class="muted" id="code-meta"></span><button class="btn ghost small" id="recalc">Recalculate sizes</button></div>
+      <div class="card" id="offenders-full"><div class="empty">Loading…</div></div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>Local clones</h2><span class="muted" id="clones-meta"></span></div>
+      <div class="grid three" id="clones"><div class="empty">Loading…</div></div>
+    </section>
+  </main>
+
   <main id="view-digest" hidden>
     <section class="panel">
       <div class="panel-head"><h2 id="digest-title">Morning digest</h2><span class="muted" id="digest-meta"></span></div>
@@ -204,6 +230,7 @@
     <ol class="timeline" id="timeline"></ol>
   </dialog>
 
+  <dialog id="clone-dialog"><div id="clone-detail"></div><form method="dialog"><button class="btn">Close</button></form></dialog>
   <dialog id="repo-dialog"><div id="repo-detail"></div><form method="dialog"><button class="btn">Close</button></form></dialog>
 
   <script type="module" src="/app.js"></script>
@@ -211,6 +238,7 @@
   <script type="module" src="/calls.js"></script>
   <script type="module" src="/docket.js"></script>
   <script type="module" src="/digest.js"></script>
+  <script type="module" src="/projects.js"></script>
   <script type="module" src="/usage.js"></script>
   <script type="module" src="/health.js"></script>
 </body>

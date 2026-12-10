@@ -19,6 +19,9 @@ import { createDigest } from './notify/digest.mjs';
 import { createUsage } from './usage/index.mjs';
 import { createHealth, resolveDockerHost } from './health/index.mjs';
 import fs from 'node:fs/promises';
+import { createInsights } from './insights/index.mjs';
+import { githubForge } from './insights/forge-github.mjs';
+import { createLocal } from './insights/local.mjs';
 
 const config = loadConfig();
 // Keep the Docker socket's group when dropping root, so the container list
@@ -42,7 +45,8 @@ if (!secret) {
 const auth = createAuth({ password: config.password, secret, sessionDays: config.sessionDays });
 
 const scheduler = new Scheduler(store);
-scheduler.register(createGitHubCollector(config));
+const github = createGitHubCollector(config);
+scheduler.register(github);
 scheduler.register(createSystemCollector(config));
 scheduler.register(createAgentsCollector(config));
 // Summaries send their own "work finished" push once the model is done.
@@ -68,6 +72,17 @@ const usage = createUsage(config, store);
 scheduler.register(usage.collector);
 const health = createHealth(config, store);
 scheduler.register(health.collector);
+// Per-repo insights reuse the GitHub collector's repo list and client (one
+// rate limit). Forgejo or another forge adds its adapter to `forges`.
+const repoList = () => scheduler.state.github?.data?.repos || null;
+const insights = createInsights(config, store, {
+  forges: { github: githubForge(github.client) },
+  getRepos: repoList,
+  getSessions: () => feed.view(scheduler.state.feed?.data)?.sessions || [],
+});
+scheduler.register(insights.collector);
+const local = createLocal(config, store, { getRepos: repoList });
+scheduler.register(local.collector);
 await scheduler.restore();
 scheduler.start();
 
@@ -82,7 +97,7 @@ notifier.onTick((t) => digest.maybeRun(t));
 await watch.prime();
 notifier.start();
 
-const server = createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest });
+const server = createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, insights, local });
 server.listen(config.port, config.host, () => {
   console.log(`ops-console listening on http://${config.host}:${config.port}`);
   console.log(`  data dir: ${config.dataDir}`);
@@ -94,6 +109,7 @@ server.listen(config.port, config.host, () => {
   console.log(`  alerts:   web push on, digest ${notifier.settings.digest.enabled ? `at ${notifier.settings.digest.time}` : 'off'} (${notifier.settings.timezone})`);
   console.log(`  docker:   ${dockerHost || 'off (mount /var/run/docker.sock read-only or set DOCKER_HOST)'}`);
   console.log(`  backups:  ${config.health.backups.map((b) => b.label).join(', ') || 'none (set BACKUP_PATHS)'}`);
+  console.log(`  code:     ${config.local.dir || 'off'} (local clones, read-only)`);
   console.log(`  summary:  ${summarizer.enabled ? `${config.summary.model} via ${config.summary.url}` : 'heuristic (set SUMMARY_LLM_URL and SUMMARY_LLM_MODEL for model summaries)'}`);
 });
 

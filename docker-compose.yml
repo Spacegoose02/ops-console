@@ -26,6 +26,9 @@ services:
       # Agent session folders, if the agents run on (or sync to) this server.
       # - /mnt/user/agents/claude:/agents/claude:ro
       # - /mnt/user/agents/gemini:/agents/gemini:ro
+      # Your code folder from the PC (e.g. an SMB share mounted by Unassigned
+      # Devices), for local clones, worktrees and folder sizes.
+      # - /mnt/remotes/PC_code:/code:ro
       # Backup folder to watch for freshness (set BACKUP_PATHS to match).
       # - /mnt/user/backups/appdata:/backups/appdata:ro
       # Container health, option 1: the Docker socket, read-only. Simple, but
