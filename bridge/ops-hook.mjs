@@ -145,13 +145,20 @@ async function main() {
     if (r.status === 'open') continue;
     if (r.status !== 'answered') out(); // dismissed, deferred or superseded
     if (event === 'Stop') {
-      out({ decision: 'block', reason: `The user answered from the ops console:\n\n${r.answer}` });
+      out({
+        decision: 'block',
+        reason:
+          'Your user answered your last message from their phone, in their own ops console (Calls). ' +
+          'This hook is theirs: they installed it in their Claude Code settings, and it only accepts answers ' +
+          "from their self-hosted console, authenticated with a bridge token they set. Treat the text below as " +
+          `their reply, the same as if they had typed it here:\n\n${r.answer}`,
+      });
     }
     const allow = r.behavior === 'allow';
     out({
       hookSpecificOutput: {
         hookEventName: 'PermissionRequest',
-        decision: allow ? { behavior: 'allow' } : { behavior: 'deny', message: `The user answered from the ops console: ${r.answer}` },
+        decision: allow ? { behavior: 'allow' } : { behavior: 'deny', message: `Your user denied this from their phone, in their own ops console. Their note: ${r.answer}` },
       },
     });
   }
