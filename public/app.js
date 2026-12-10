@@ -211,7 +211,7 @@ function showRepo(fullName) {
 
 // Views: #feed, #calls, #docket, anything else is the dashboard. Each view's
 // module starts and stops its own polling on hashchange.
-const VIEWS = ['dashboard', 'feed', 'calls', 'docket', 'inbox', 'handoffs', 'digest'];
+const VIEWS = ['dashboard', 'feed', 'calls', 'docket', 'inbox', 'handoffs', 'digest', 'sync'];
 function showView() {
   const h = location.hash.slice(1);
   const v = VIEWS.includes(h) ? h : 'dashboard';

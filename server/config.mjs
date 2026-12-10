@@ -57,6 +57,28 @@ export function loadConfig() {
       concurrency: Math.max(1, int(env.GITHUB_CONCURRENCY, 4)),
     },
 
+    // Forgejo (or Gitea) copies of the GitHub repos, for the Sync view.
+    forgejo: {
+      url: (env.FORGEJO_URL || '').trim().replace(/\/+$/, ''),
+      token: (env.FORGEJO_TOKEN || '').trim(),
+    },
+    // GitHub is the source of truth; Forgejo copies are pull mirrors of it.
+    sync: {
+      // github-to-forgejo (default) or off (compare and alert only). The
+      // Sync tab can change it; the saved choice wins over this.
+      direction: (env.SYNC_DIRECTION || 'github-to-forgejo').trim().toLowerCase(),
+      auto: bool(env.SYNC_AUTO, true), // ask a mirror to fetch when it falls behind
+      refreshSeconds: Math.max(60, int(env.SYNC_REFRESH_SECONDS, 300)),
+      graceMinutes: Math.max(0, int(env.SYNC_GRACE_MINUTES, 60)),
+      branchLimit: Math.max(1, int(env.SYNC_BRANCH_LIMIT, 30)),
+      map: list(env.FORGEJO_MAP), // "ghOwner/name=fjOwner/name" when names differ
+      mirrorOwner: (env.FORGEJO_MIRROR_OWNER || '').trim(), // default: the token's user
+      mirrorInterval: (env.FORGEJO_MIRROR_INTERVAL || '1h0m0s').trim(),
+      // Token Forgejo uses to clone private GitHub repos. Default GITHUB_TOKEN
+      // (read-only is enough).
+      cloneToken: (env.FORGEJO_CLONE_TOKEN || '').trim(),
+    },
+
     system: {
       disks: parseLabeledPaths(env.DISK_PATHS || 'Data=/data'),
       refreshSeconds: Math.max(10, int(env.SYSTEM_REFRESH_SECONDS, 30)),

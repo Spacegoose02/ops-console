@@ -265,6 +265,11 @@ body.privacy .pii { filter: blur(6px); }
 .sum-row.clamp ul { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .sum-row.needs .k { color: var(--bad, #e06c6c); font-weight: 700; }
 
+/* Sync */
+.badge.warn { background: var(--warn); color: #111; }
+#sync-stats { margin: 10px 0; }
+#view-sync .card-actions:empty { display: none; }
+
 /* Watchers bar */
 details.watchers > summary { cursor: pointer; list-style: none; margin-bottom: 0; }
 details.watchers > summary::-webkit-details-marker { display: none; }
