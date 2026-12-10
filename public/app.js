@@ -211,7 +211,7 @@ function showRepo(fullName) {
 
 // Views: #feed, #calls, #docket, anything else is the dashboard. Each view's
 // module starts and stops its own polling on hashchange.
-const VIEWS = ['dashboard', 'feed', 'calls', 'docket', 'digest', 'sync', 'decisions', 'docs', 'wiki'];
+const VIEWS = ['dashboard', 'feed', 'calls', 'docket', 'inbox', 'handoffs', 'digest', 'sync', 'decisions', 'docs', 'wiki'];
 function showView() {
   // "#docs/owner/repo/file.md" and "#decisions?q=…" belong to their view.
   const h = location.hash.slice(1).split(/[/?]/)[0];
