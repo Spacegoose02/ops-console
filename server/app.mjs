@@ -27,7 +27,7 @@ const TYPES = {
 // the manifest/icons so iOS can install the PWA from the login screen).
 const PUBLIC_PATHS = new Set(['/login', '/login.js', '/api/health', '/styles.css', '/manifest.webmanifest', '/favicon.svg']);
 
-export function createApp({ config, scheduler, auth, feed, calls, docket }) {
+export function createApp({ config, scheduler, auth, feed, calls, docket, usage, health }) {
   const refreshCooldownMs = 30_000;
   let lastManualRefresh = 0;
 
@@ -103,6 +103,10 @@ export function createApp({ config, scheduler, auth, feed, calls, docket }) {
       return send(res, 401, { error: 'bad bridge token' });
     }
     if (p === '/api/bridge/ping') return send(res, 200, { ok: true, version: VERSION });
+    // Claude Code status line (bridge/ops-statusline.mjs): exact rate limits.
+    if (p === '/api/bridge/usage' && req.method === 'POST' && usage) {
+      return send(res, 200, await usage.report(await readJson(req, 64 * 1024)));
+    }
     if (p === '/api/bridge/calls' && req.method === 'POST') {
       return send(res, 200, await calls.register(await readJson(req, 256 * 1024)));
     }
@@ -262,6 +266,14 @@ export function createApp({ config, scheduler, auth, feed, calls, docket }) {
     if (m && docket) {
       if (req.method === 'PATCH') return send(res, 200, await docket.update(m[1], await readJson(req, 64 * 1024)));
       if (req.method === 'DELETE') return send(res, 200, await docket.remove(m[1]));
+    }
+
+    m = p.match(/^\/api\/health\/containers\/([\w.-]{1,128})\/unwatch$/);
+    if (m && req.method === 'POST' && health) {
+      await readJson(req);
+      const r = await health.unwatch(m[1]);
+      if (r.changed) await scheduler.run('health');
+      return send(res, r.ok ? 200 : 409, r);
     }
 
     if (p.startsWith('/api/')) return send(res, 404, { error: 'not found' });

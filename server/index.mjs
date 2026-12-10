@@ -11,10 +11,19 @@ import { createFeed } from './feed/index.mjs';
 import { createCalls } from './calls/index.mjs';
 import { createDocket } from './docket/index.mjs';
 import { dropPrivileges } from './lib/privileges.mjs';
+import { createUsage } from './usage/index.mjs';
+import { createHealth, resolveDockerHost } from './health/index.mjs';
+import fs from 'node:fs/promises';
 
 const config = loadConfig();
-const dropped = await dropPrivileges(config.dataDir);
-if (dropped) console.log(`running as uid ${dropped.uid}, gid ${dropped.gid}`);
+// Keep the Docker socket's group when dropping root, so the container list
+// can still read it. A TCP socket proxy needs no group.
+const dockerHost = await resolveDockerHost(config.health.dockerHost);
+const socketGid = dockerHost.startsWith('unix://')
+  ? await fs.stat(dockerHost.slice('unix://'.length)).then((s) => s.gid, () => null)
+  : null;
+const dropped = await dropPrivileges(config.dataDir, process.env, socketGid ? [socketGid] : []);
+if (dropped) console.log(`running as uid ${dropped.uid}, gid ${dropped.gid}${socketGid ? `, docker socket group ${socketGid}` : ''}`);
 const store = new Store(config.dataDir);
 await store.init();
 
@@ -41,11 +50,15 @@ const calls = createCalls({
   feedAck: (ids, done) => feed.ack(ids, done),
   keepDays: config.calls.keepDays,
 });
+const usage = createUsage(config, store);
+scheduler.register(usage.collector);
+const health = createHealth(config, store);
+scheduler.register(health.collector);
 // Stage 4: register alert collectors here.
 await scheduler.restore();
 scheduler.start();
 
-const server = createApp({ config, scheduler, auth, feed, calls, docket });
+const server = createApp({ config, scheduler, auth, feed, calls, docket, usage, health });
 server.listen(config.port, config.host, () => {
   console.log(`ops-console listening on http://${config.host}:${config.port}`);
   console.log(`  data dir: ${config.dataDir}`);
@@ -54,6 +67,8 @@ server.listen(config.port, config.host, () => {
   console.log(`  claude:   ${config.agents.claudeDir || `(CLAUDE_DIR empty, will try ${config.agents.claudeDefaultDir})`}`);
   console.log(`  bridge:   ${config.bridge.token ? 'on (Claude Code hook can deliver answers)' : 'off (set BRIDGE_TOKEN to answer agents live)'}`);
   console.log(`  gemini:   ${config.agents.geminiDir || `(GEMINI_DIR empty, will try ${config.agents.geminiDefaultDir})`}`);
+  console.log(`  docker:   ${dockerHost || 'off (mount /var/run/docker.sock read-only or set DOCKER_HOST)'}`);
+  console.log(`  backups:  ${config.health.backups.map((b) => b.label).join(', ') || 'none (set BACKUP_PATHS)'}`);
 });
 
 for (const sig of ['SIGINT', 'SIGTERM']) {
