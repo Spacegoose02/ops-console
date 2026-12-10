@@ -212,3 +212,56 @@ test('hook: gives up after OPS_WAIT_SECONDS and the call drops to triage', async
   const c = (await (await fetch(`${base}/api/calls`)).json()).open.find((x) => x.sessionId === 'H5');
   assert.equal(c.live, false);
 });
+
+test('hook (Antigravity): reads the last agent message from the transcript', async () => {
+  const { antigravityLastAgentText } = await import('../bridge/ops-hook.mjs');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ops-ag-'));
+  const t = path.join(dir, 'transcript.jsonl');
+  await fs.writeFile(
+    t,
+    [
+      { type: 'USER_INPUT', userInput: { text: 'add a cat' } },
+      { type: 'PLANNER_RESPONSE', plannerResponse: { response: 'Should the cat be orange or black?' } },
+      { type: 'TOOL_RESULT', content: 'ok' },
+    ].map((x) => JSON.stringify(x)).join('\n') + '\n',
+  );
+  assert.equal(antigravityLastAgentText(t), 'Should the cat be orange or black?');
+  await fs.appendFile(t, `${JSON.stringify({ role: 'user', content: 'orange' })}\n`);
+  assert.equal(antigravityLastAgentText(t), '');
+  assert.equal(antigravityLastAgentText(path.join(dir, 'missing.jsonl')), '');
+});
+
+test('hook (Antigravity): Stop continues with your answer; ask_question gets it as the reason', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ops-ag-'));
+  const t = path.join(dir, 'transcript.jsonl');
+  await fs.writeFile(t, `${JSON.stringify({ role: 'model', content: 'A) tabs\nB) spaces\n\nWhich one?' })}\n`);
+  const ag = { conversationId: 'AG1', cwd: '/w/site', workspacePaths: ['/w/site'], transcriptPath: t };
+  const run = runHook({ ...ag, hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', fullyIdle: true });
+  const c = await waitForCall((x) => x.sessionId === 'AG1');
+  assert.equal(c.agentName, 'Antigravity');
+  assert.equal(c.project, 'site');
+  await fetch(`${base}/api/calls/${c.id}`, json('POST', { option: 'B' }));
+  const out = JSON.parse((await run).stdout);
+  assert.equal(out.decision, 'continue');
+  assert.match(out.reason, /B\) spaces/);
+
+  // Not a normal end of turn, or still busy: let it stop without asking.
+  assert.equal(JSON.parse((await runHook({ ...ag, hookEventName: 'Stop', terminationReason: 'USER_CANCELED', fullyIdle: true })).stdout).decision, 'stop');
+  assert.equal(JSON.parse((await runHook({ ...ag, hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', fullyIdle: false })).stdout).decision, 'stop');
+
+  const ask = runHook({
+    ...ag,
+    conversationId: 'AG2',
+    hookEventName: 'PreToolUse',
+    toolCall: { id: 't1', name: 'ask_question', args: { questions: [{ question: 'Deploy?', options: ['Now', 'Later'], is_multi_select: false }] } },
+  });
+  const c2 = await waitForCall((x) => x.sessionId === 'AG2');
+  assert.deepEqual(c2.options.map((o) => o.label), ['Now', 'Later']);
+  await fetch(`${base}/api/calls/${c2.id}`, json('POST', { option: 'A' }));
+  const out2 = JSON.parse((await ask).stdout);
+  assert.equal(out2.decision, 'deny');
+  assert.match(out2.reason, /A\) Now/);
+
+  // Other tools pass straight through.
+  assert.deepEqual(JSON.parse((await runHook({ ...ag, hookEventName: 'PreToolUse', toolCall: { name: 'run_command', args: {} } })).stdout), {});
+});
