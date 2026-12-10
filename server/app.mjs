@@ -27,7 +27,7 @@ const TYPES = {
 // the manifest/icons so iOS can install the PWA from the login screen).
 const PUBLIC_PATHS = new Set(['/login', '/login.js', '/api/health', '/styles.css', '/manifest.webmanifest', '/favicon.svg']);
 
-export function createApp({ config, scheduler, auth, feed, calls, docket }) {
+export function createApp({ config, scheduler, auth, feed, calls, docket, notifier, digest }) {
   const refreshCooldownMs = 30_000;
   let lastManualRefresh = 0;
 
@@ -200,6 +200,7 @@ export function createApp({ config, scheduler, auth, feed, calls, docket }) {
         calls: calls ? calls.summary() : null,
         docket: docket ? docket.summary() : null,
         bridge: Boolean(config.bridge?.token),
+        digest: digest ? (await digest.list()).items[0]?.headline || null : null,
       });
     }
 
@@ -262,6 +263,34 @@ export function createApp({ config, scheduler, auth, feed, calls, docket }) {
     if (m && docket) {
       if (req.method === 'PATCH') return send(res, 200, await docket.update(m[1], await readJson(req, 64 * 1024)));
       if (req.method === 'DELETE') return send(res, 200, await docket.remove(m[1]));
+    }
+
+    // Stage 4: phone alerts and the morning digest.
+    if (notifier) {
+      if (p === '/api/notify' && req.method === 'GET') {
+        return send(res, 200, await notifier.view(url.searchParams.get('endpoint') || ''));
+      }
+      if (p === '/api/notify/settings' && req.method === 'POST') {
+        return send(res, 200, { settings: await notifier.updateSettings(await readJson(req)) });
+      }
+      if (p === '/api/notify/subscribe' && req.method === 'POST') {
+        return send(res, 200, await notifier.subscribe(await readJson(req)));
+      }
+      if (p === '/api/notify/unsubscribe' && req.method === 'POST') {
+        const body = await readJson(req);
+        return send(res, 200, await notifier.unsubscribe({ endpoint: String(body.endpoint || ''), id: String(body.id || '') }));
+      }
+      if (p === '/api/notify/test' && req.method === 'POST') {
+        const body = await readJson(req);
+        return send(res, 200, await notifier.test(typeof body.endpoint === 'string' ? body.endpoint : ''));
+      }
+    }
+    if (digest) {
+      if (p === '/api/digest' && req.method === 'GET') return send(res, 200, await digest.list());
+      if (p === '/api/digest/run' && req.method === 'POST') {
+        const body = await readJson(req);
+        return send(res, 200, await digest.run({ push: body.push === true }));
+      }
     }
 
     if (p.startsWith('/api/')) return send(res, 404, { error: 'not found' });

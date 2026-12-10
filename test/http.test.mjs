@@ -79,3 +79,39 @@ test('feed endpoints: list hides routine, session detail, ack needs JSON', async
   assert.deepEqual(acked, [[['a'], true]]);
   s.close();
 });
+
+test('alert and digest endpoints', async () => {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { Store } = await import('../server/lib/store.mjs');
+  const { createNotifier } = await import('../server/notify/index.mjs');
+  const store = new Store(await fs.mkdtemp(path.join(os.tmpdir(), 'ops-http-')));
+  await store.init();
+  const notifier = createNotifier({ store, log: {} });
+  let runs = 0;
+  const digest = { list: async () => ({ items: [{ headline: '1 merged' }] }), run: async ({ push }) => { runs += 1; return { headline: 'x', push }; } };
+  const auth = createAuth({ password: '', secret: 's', sessionDays: 1 });
+  const s = createApp({ config: { title: 'T' }, scheduler, auth, notifier, digest });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r));
+  const b = `http://127.0.0.1:${s.address().port}`;
+  const json = { 'content-type': 'application/json' };
+
+  const info = await (await fetch(`${b}/api/notify`)).json();
+  assert.match(info.publicKey, /^[A-Za-z0-9_-]{87}$/);
+  assert.equal(info.settings.digest.time, '08:00');
+  const bad = await fetch(`${b}/api/notify/settings`, { method: 'POST', headers: json, body: JSON.stringify({ quiet: { start: 'late' } }) });
+  assert.equal(bad.status, 400);
+  const ok = await (await fetch(`${b}/api/notify/settings`, { method: 'POST', headers: json, body: JSON.stringify({ quiet: { enabled: true } }) })).json();
+  assert.equal(ok.settings.quiet.enabled, true);
+  assert.equal((await fetch(`${b}/api/notify/subscribe`, { method: 'POST', headers: json, body: JSON.stringify({ endpoint: 'nope' }) })).status, 400);
+  assert.equal((await fetch(`${b}/api/notify/settings`, { method: 'POST', body: 'x=1' })).status, 415);
+  assert.equal((await (await fetch(`${b}/api/notify/test`, { method: 'POST', headers: json, body: '{}' })).json()).reason, 'no devices');
+
+  assert.equal((await (await fetch(`${b}/api/digest`)).json()).items[0].headline, '1 merged');
+  const run = await (await fetch(`${b}/api/digest/run`, { method: 'POST', headers: json, body: JSON.stringify({}) })).json();
+  assert.equal(run.push, false);
+  assert.equal(runs, 1);
+  assert.equal((await (await fetch(`${b}/api/state`)).json()).digest, '1 merged');
+  s.close();
+});

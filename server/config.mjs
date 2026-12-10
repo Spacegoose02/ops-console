@@ -52,6 +52,7 @@ export function loadConfig() {
       disks: parseLabeledPaths(env.DISK_PATHS || 'Data=/data'),
       refreshSeconds: Math.max(10, int(env.SYSTEM_REFRESH_SECONDS, 30)),
       diskWarnPercent: int(env.DISK_WARN_PERCENT, 85),
+      diskCritPercent: int(env.DISK_CRIT_PERCENT, 95),
     },
 
     agents: {
@@ -73,6 +74,17 @@ export function loadConfig() {
     },
     calls: { keepDays: int(env.CALLS_KEEP_DAYS, 14) },
     docket: { keepDays: int(env.DOCKET_KEEP_DAYS, 30) },
+
+    // Stage 4: Web Push. Keys are generated into /data/vapid.json on first
+    // start; set both VAPID_* vars only to reuse keys from elsewhere.
+    notify: {
+      vapidPublicKey: (env.VAPID_PUBLIC_KEY || '').trim(),
+      vapidPrivateKey: (env.VAPID_PRIVATE_KEY || '').trim(),
+      vapidSubject: (env.VAPID_SUBJECT || '').trim(),
+      // First-run defaults; both can be changed in the Digest tab.
+      timezone: (env.NOTIFY_TZ || env.TZ || '').trim() || 'America/New_York',
+      digestTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(env.DIGEST_TIME || '') ? env.DIGEST_TIME : '08:00',
+    },
 
     feed: {
       windowHours: int(env.FEED_WINDOW_HOURS, 48),

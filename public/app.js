@@ -206,7 +206,7 @@ function showRepo(fullName) {
 
 // Views: #feed, #calls, #docket, anything else is the dashboard. Each view's
 // module starts and stops its own polling on hashchange.
-const VIEWS = ['dashboard', 'feed', 'calls', 'docket'];
+const VIEWS = ['dashboard', 'feed', 'calls', 'docket', 'digest'];
 function showView() {
   const h = location.hash.slice(1);
   const v = VIEWS.includes(h) ? h : 'dashboard';
@@ -246,4 +246,13 @@ setInterval(() => { if (!document.hidden) load(); }, POLL_MS);
 setInterval(tickLive, 1000);
 load();
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  // A tapped alert asks an already-open app to switch views.
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data?.type === 'open' && typeof e.data.url === 'string') {
+      const u = new URL(e.data.url, location.origin);
+      if (u.origin === location.origin) location.hash = u.hash;
+    }
+  });
+}

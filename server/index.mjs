@@ -11,6 +11,10 @@ import { createFeed } from './feed/index.mjs';
 import { createCalls } from './calls/index.mjs';
 import { createDocket } from './docket/index.mjs';
 import { dropPrivileges } from './lib/privileges.mjs';
+import { createNotifier, validTimezone } from './notify/index.mjs';
+import { attachNotifier, notify } from './notify/bus.mjs';
+import { createWatch } from './notify/watch.mjs';
+import { createDigest } from './notify/digest.mjs';
 
 const config = loadConfig();
 const dropped = await dropPrivileges(config.dataDir);
@@ -34,6 +38,13 @@ scheduler.register(createAgentsCollector(config));
 const feed = createFeed(config, store);
 scheduler.register(feed.collector);
 const docket = createDocket(store, config.docket);
+if (!validTimezone(config.notify.timezone)) {
+  console.warn(`[notify] unknown time zone "${config.notify.timezone}", using America/New_York`);
+  config.notify.timezone = 'America/New_York';
+}
+const notifier = createNotifier({ store, config: config.notify });
+await notifier.ready;
+attachNotifier(notifier);
 const calls = createCalls({
   store,
   docket,
@@ -45,7 +56,18 @@ const calls = createCalls({
 await scheduler.restore();
 scheduler.start();
 
-const server = createApp({ config, scheduler, auth, feed, calls, docket });
+// Stage 4: phone alerts (watch turns collector changes into notify() calls)
+// and the morning digest. Both run off the notifier's one-minute tick.
+const watch = createWatch({ store, scheduler, calls, feed, notify, config });
+scheduler.onUpdate((id, s) => watch.onUpdate(id, s));
+calls.onNew(() => watch.onNewCall());
+const digest = createDigest({ store, scheduler, calls, docket, feed, notifier, notify, config });
+notifier.onTick((t) => watch.checkHung(t));
+notifier.onTick((t) => digest.maybeRun(t));
+await watch.prime();
+notifier.start();
+
+const server = createApp({ config, scheduler, auth, feed, calls, docket, notifier, digest });
 server.listen(config.port, config.host, () => {
   console.log(`ops-console listening on http://${config.host}:${config.port}`);
   console.log(`  data dir: ${config.dataDir}`);
@@ -54,11 +76,13 @@ server.listen(config.port, config.host, () => {
   console.log(`  claude:   ${config.agents.claudeDir || `(CLAUDE_DIR empty, will try ${config.agents.claudeDefaultDir})`}`);
   console.log(`  bridge:   ${config.bridge.token ? 'on (Claude Code hook can deliver answers)' : 'off (set BRIDGE_TOKEN to answer agents live)'}`);
   console.log(`  gemini:   ${config.agents.geminiDir || `(GEMINI_DIR empty, will try ${config.agents.geminiDefaultDir})`}`);
+  console.log(`  alerts:   web push on, digest ${notifier.settings.digest.enabled ? `at ${notifier.settings.digest.time}` : 'off'} (${notifier.settings.timezone})`);
 });
 
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
     scheduler.stop();
+    notifier.stop();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 3000).unref();
   });
