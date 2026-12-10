@@ -26,3 +26,20 @@ services:
       # Agent session folders, if the agents run on (or sync to) this server.
       # - /mnt/user/agents/claude:/agents/claude:ro
       # - /mnt/user/agents/gemini:/agents/gemini:ro
+      # Backup folder to watch for freshness (set BACKUP_PATHS to match).
+      # - /mnt/user/backups/appdata:/backups/appdata:ro
+      # Container health, option 1: the Docker socket, read-only. Simple, but
+      # ":ro" does not make the API read-only (see README).
+      # - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  # Container health, option 2 (safer): a socket proxy that only allows GET
+  # on /containers. Set DOCKER_HOST=tcp://dockerproxy:2375 on ops-console.
+  # dockerproxy:
+  #   image: ghcr.io/tecnativa/docker-socket-proxy:latest
+  #   container_name: dockerproxy
+  #   restart: unless-stopped
+  #   environment:
+  #     CONTAINERS: 1
+  #     POST: 0
+  #   volumes:
+  #     - /var/run/docker.sock:/var/run/docker.sock:ro
