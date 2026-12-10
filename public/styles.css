@@ -215,6 +215,33 @@ body.privacy .pii { filter: blur(6px); }
 }
 .item > .pill { white-space: normal; text-align: center; flex: 0 1 auto; }
 
+/* Digest & alerts */
+#view-digest h4 { margin: 14px 0 6px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.digest-headline { font-size: 17px; font-weight: 700; margin: 0 0 12px; }
+.digest-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; font-size: 13px; }
+.digest-list li { border-left: 3px solid var(--line); padding-left: 8px; overflow-wrap: anywhere; }
+.digest-list li.ok { border-left-color: var(--ok); }
+.digest-list li.warn { border-left-color: var(--warn); }
+.digest-list li.bad { border-left-color: var(--bad); }
+.digest-list a { text-decoration: none; }
+.digest-list a:hover { text-decoration: underline; }
+.toggles { display: grid; gap: 8px; margin-top: 8px; }
+.check.toggle { align-items: flex-start; color: var(--text); }
+.check.toggle input { margin-top: 3px; }
+#alerts-form .check { margin-top: 6px; align-items: flex-start; }
+#alerts-form .check > input[type="checkbox"] { flex: none; margin-top: 3px; }
+#alerts-form .check.times { flex-wrap: wrap; align-items: center; }
+#alerts-form .check.times > input[type="checkbox"] { margin-top: 0; }
+#alerts-form input[type="time"], .field input {
+  background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: inherit;
+}
+.field { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); margin-top: 8px; }
+.field input { flex: 1; min-width: 0; }
+#push-devices, #alerts-log { margin-top: 6px; }
+@media (max-width: 420px) {
+  .tab { font-size: 12px; padding: 5px 4px; gap: 3px; }
+}
+
 /* Usage & health */
 .meter { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; }
 .meter b { font-size: 26px; }

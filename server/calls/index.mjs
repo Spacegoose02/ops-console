@@ -25,6 +25,7 @@ export function createCalls({ store, feedView = () => null, feedAck = async () =
     calls = Array.isArray(v?.calls) ? v.calls : [];
   });
   const waiters = new Map(); // call id -> Set of resolve()
+  const newListeners = [];
   let chain = Promise.resolve();
   const save = () => {
     const next = chain.then(async () => {
@@ -109,6 +110,8 @@ export function createCalls({ store, feedView = () => null, feedAck = async () =
     };
     calls.push(call);
     await save();
+    // Fire-and-forget: the phone alert must never hold up the hook.
+    for (const fn of newListeners) Promise.resolve().then(() => fn({ ...call, live: true })).catch(() => {});
     return { id: call.id, wait: true };
   }
 
@@ -252,7 +255,10 @@ export function createCalls({ store, feedView = () => null, feedAck = async () =
     return { ...call, live: false };
   }
 
-  return { ready: loaded, register, poll, release, list, summary, resolve };
+  // fn(call) runs after the bridge registers a new call (stage 4 alerts).
+  const onNew = (fn) => newListeners.push(fn);
+
+  return { ready: loaded, register, poll, release, list, summary, resolve, onNew };
 }
 
 const firstLine = (t = '') => (t.split('\n').find((l) => l.trim() && !/^plan ready/i.test(l)) || '').replace(/^[#*\s]+/, '').trim();

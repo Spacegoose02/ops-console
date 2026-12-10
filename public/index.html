@@ -26,6 +26,7 @@
       <a href="#feed" data-view="feed" class="tab">Feed <span id="feed-badge" class="badge" hidden></span></a>
       <a href="#calls" data-view="calls" class="tab">Calls <span id="calls-badge" class="badge" hidden></span></a>
       <a href="#docket" data-view="docket" class="tab">Docket <span id="docket-badge" class="badge info" hidden></span></a>
+      <a href="#digest" data-view="digest" class="tab">Digest</a>
       <a href="#decisions" data-view="decisions" class="tab">Decisions</a>
       <a href="#docs" data-view="docs" class="tab">Docs</a>
       <a href="#wiki" data-view="wiki" class="tab">Wiki</a>
@@ -82,12 +83,6 @@
       <div class="grid three" id="repos"></div>
     </section>
 
-    <section class="panel">
-      <div class="panel-head"><h2>Coming next</h2></div>
-      <div class="grid three tiles">
-        <div class="tile soon"><b>Phone alerts</b><span>Web Push when a watcher dies or an agent needs you</span></div>
-      </div>
-    </section>
   </main>
 
   <main id="view-feed" hidden>
@@ -137,6 +132,54 @@
       </div>
       <div id="docket-doing" class="docket-col"></div>
       <div id="docket-todo" class="docket-col"></div>
+    </section>
+  </main>
+
+  <main id="view-digest" hidden>
+    <section class="panel">
+      <div class="panel-head"><h2 id="digest-title">Morning digest</h2><span class="muted" id="digest-meta"></span></div>
+      <div class="toolbar">
+        <div class="chipset" id="digest-days" role="group" aria-label="Day"></div>
+        <button class="btn" id="digest-run">Make one now</button>
+      </div>
+      <p class="digest-headline" id="digest-headline"></p>
+      <div class="grid two" id="digest-sections"><div class="empty">Loading…</div></div>
+    </section>
+
+    <section class="panel" id="alerts-panel">
+      <div class="panel-head"><h2>Phone alerts</h2><span class="muted" id="alerts-meta"></span></div>
+      <div class="grid two">
+        <div class="card">
+          <div class="card-head"><h3>This device</h3><span class="pill" id="push-state"><span class="dot"></span>checking…</span></div>
+          <p class="muted" id="push-hint"></p>
+          <div class="card-actions">
+            <button class="btn primary" id="push-on" hidden>Turn on alerts</button>
+            <button class="btn" id="push-test" hidden>Send a test</button>
+            <button class="btn ghost danger" id="push-off" hidden>Turn off here</button>
+          </div>
+          <h4>Devices</h4>
+          <div class="list" id="push-devices"></div>
+        </div>
+        <form class="card" id="alerts-form" autocomplete="off">
+          <div class="card-head"><h3>What to send</h3><span class="muted" id="alerts-saved"></span></div>
+          <div id="alert-types" class="toggles"></div>
+          <h4>Quiet hours</h4>
+          <label class="check times"><input type="checkbox" name="quiet.enabled"> Hold alerts from <input type="time" name="quiet.start" required> to <input type="time" name="quiet.end" required></label>
+          <label class="check"><input type="checkbox" name="quiet.urgent"> <span>Let urgent ones through (critical disk, things marked urgent)</span></label>
+          <p class="muted">Held alerts arrive as one notification when quiet hours end.</p>
+          <h4>Digest</h4>
+          <label class="check times"><input type="checkbox" name="digest.enabled"> Build a digest every day at <input type="time" name="digest.time" required></label>
+          <label class="field">Time zone <input name="timezone" list="tz-list" maxlength="60" required></label>
+          <datalist id="tz-list"></datalist>
+          <h4>Privacy</h4>
+          <label class="check"><input type="checkbox" name="hideDetails"> <span>Hide details on the lock screen (only the alert type shows)</span></label>
+        </form>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Recent alerts</h2><span class="muted" id="alerts-log-meta"></span></div>
+      <div class="list" id="alerts-log"></div>
     </section>
   </main>
 
@@ -230,6 +273,7 @@
   <script type="module" src="/feed.js"></script>
   <script type="module" src="/calls.js"></script>
   <script type="module" src="/docket.js"></script>
+  <script type="module" src="/digest.js"></script>
   <script type="module" src="/usage.js"></script>
   <script type="module" src="/health.js"></script>
   <script type="module" src="/decisions.js"></script>

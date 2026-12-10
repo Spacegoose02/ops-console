@@ -82,9 +82,38 @@ How it behaves:
 
 Agents can also queue work with the same token: `POST /api/bridge/docket` with `{"title": "...", "project": "...", "agent": "..."}`, and read the queue with `GET /api/bridge/docket?status=todo`.
 
-Planned next:
+## Stage 4: Phone alerts & the morning digest
 
-4. **Phone alerts:** Web Push (VAPID) from the service worker when a watcher dies, CI breaks or an agent needs you.
+The console pushes alerts to your phone with Web Push, straight from the server (VAPID, no Firebase account, no extra dependency). Turn them on in the **Digest** tab → **Phone alerts** → **Turn on alerts**, then **Send a test**.
+
+> **iPhone / iPad:** Safari only delivers Web Push to an installed web app (iOS 16.4 or newer). Open the console in Safari, tap Share → **Add to Home Screen**, open **Ops** from the Home Screen, and turn alerts on from there. Turning them on in a normal Safari tab doesn't work. Android Chrome and desktop browsers work either way.
+
+| Alert | When |
+| --- | --- |
+| Agent needs you | A new open call: a live question from the hook (sent the moment it arrives), or a Needs-you item the Feed spots. Tapping opens Calls. |
+| Agent finished work | A Feed session goes from working to quiet. The body is the agent's last summary (or the AI summary when that module has one). |
+| CI failing | Default-branch CI on a repo turns red. |
+| Watcher or agent down | A collector fails 3 runs in a row or hangs, or an agent adapter goes offline. |
+| Container down / Backup problems / Usage limits | Sent by the container-health and usage modules through the same API. |
+| Disk space | A disk crosses `DISK_WARN_PERCENT`, then again at `DISK_CRIT_PERCENT` (critical is urgent). |
+| Morning digest | Once a day (below). |
+
+Each type has its own toggle. **Quiet hours** hold alerts and deliver them as one bundle when quiet hours end; "let urgent ones through" lets critical ones (like a nearly full disk) ring anyway. **Hide details on the lock screen** sends only the alert type. Repeats are deduped: the same failure alerts once until it recovers. The last 100 alerts are listed under **Recent alerts**.
+
+**Morning digest.** Every day at 8:00 AM (America/New_York by default, both changeable in the Digest tab) the console builds a digest and pushes a one-line summary: what merged in the last 24 hours, what's failing (CI, disks, agents, watchers, containers and backups), and what's waiting on you (open calls, open PRs, Docket). Tap it to open the **Digest** view, which keeps the last 14 days. **Make one now** builds one on demand without a push. If the server was down at digest time, it builds the digest when it's back but only pushes if it's less than 3 hours late.
+
+The VAPID key pair is created on first start and kept in `/data/vapid.json`. Keep it: new keys mean every device has to turn alerts on again. Devices, settings and alert history are in `/data/push-subs.json`, `/data/notify-settings.json` and `/data/notify-state.json`. The container needs outbound HTTPS to the push services (`fcm.googleapis.com`, `web.push.apple.com`, `*.push.services.mozilla.com`). Behind Cloudflare Access, a tapped alert opens the app normally; if your Access session has expired you'll see the Access login first.
+
+### Sending alerts from other modules
+
+```js
+import { notify } from '../notify/bus.mjs';
+
+notify('container-down', { title: 'plex stopped', body: 'Exited (137)', url: '/#dashboard', key: 'plex' });
+notify.clear('container-down', 'plex'); // recovered: the next failure alerts again
+```
+
+`key` dedupes (same type and key alert once per repeat window until cleared), `url` is where a tap opens, and `urgent: true` passes quiet hours when that's allowed. Unknown types go under "Other alerts". A collector can also add lines to the digest with an optional `digest(data)` method returning `[{ text, sub?, level: 'ok'|'warn'|'bad', url? }]`; `warn` and `bad` lines land under Failing.
 
 ## Decisions Log, Docs & PDFs, Live Wiki
 
@@ -162,7 +191,7 @@ Leave `/api/health` covered too; Unraid's healthcheck calls the container direct
 
 ### 5. Install on your phone
 
-Open the URL in Safari (iOS) or Chrome (Android), sign in, then Share → **Add to Home Screen**.
+Open the URL in Safari (iOS) or Chrome (Android), sign in, then Share → **Add to Home Screen**. On iOS this step is required for phone alerts: turn them on from the Home Screen app, not from a Safari tab (see Stage 4).
 
 ## Usage meter
 
@@ -253,6 +282,10 @@ All settings are environment variables; see `.env.example` for the full list.
 | `WIKI_GIT` / `WIKI_REFRESH_HOURS` | `true` / `6` | Clone GitHub wikis with git, and how often to refresh them. |
 | `SEARCH_CHAT_DAYS` | `90` | How far back past agent chats are searchable. `0` turns chat search off. |
 | `SEARCH_CHAT_TAIL_KB` | `4096` | Max bytes read from the end of each transcript for search. |
+| `DISK_CRIT_PERCENT` | `95` | Second, urgent disk alert. |
+| `DIGEST_TIME`, `NOTIFY_TZ` | `08:00`, `$TZ` or `America/New_York` | First-run defaults for the digest; change them later in the Digest tab. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | generated | Only to reuse keys from elsewhere (web-push format). Otherwise kept in `/data/vapid.json`. |
+| `VAPID_SUBJECT` | repo URL | Contact URL or `mailto:` sent to push services. |
 | `PUID`, `PGID` | `99`, `100` | Owner of files in `/data`. |
 
 ### Agents
@@ -294,12 +327,13 @@ server/
   feed/                transcript parsing, classification, done-marks
   calls/               open decisions, option parsing, hook bridge
   docket/              work queue
+  notify/              web push (webpush.mjs), notify() bus, watch (alerts from collectors), digest
   usage/               Claude usage from transcripts + exact status line reports
   health/              Docker containers (read-only API client) and backup freshness
   knowledge/           Decisions Log, docs index, wiki clones, chat search
 bridge/ops-hook.mjs    Claude Code hook that delivers answers from Calls
 bridge/ops-statusline.mjs  Claude Code status line that reports exact plan usage
-public/                PWA (index.html, app.js, feed.js, calls.js, docket.js, usage.js, health.js, styles.css, sw.js, manifest)
+public/                PWA (index.html, app.js, feed.js, calls.js, docket.js, usage.js, health.js, digest.js, styles.css, sw.js, manifest)
 unraid/                Unraid Docker template
 ```
 

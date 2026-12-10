@@ -12,6 +12,10 @@ import { createSummarizer } from './summary/index.mjs';
 import { createCalls } from './calls/index.mjs';
 import { createDocket } from './docket/index.mjs';
 import { dropPrivileges } from './lib/privileges.mjs';
+import { createNotifier, validTimezone } from './notify/index.mjs';
+import { attachNotifier, notify } from './notify/bus.mjs';
+import { createWatch } from './notify/watch.mjs';
+import { createDigest } from './notify/digest.mjs';
 import { createUsage } from './usage/index.mjs';
 import { createHealth, resolveDockerHost } from './health/index.mjs';
 import { createKnowledge } from './knowledge/index.mjs';
@@ -42,13 +46,18 @@ const scheduler = new Scheduler(store);
 scheduler.register(createGitHubCollector(config));
 scheduler.register(createSystemCollector(config));
 scheduler.register(createAgentsCollector(config));
-// Push notifications live in server/notify/bus.mjs once that stage is in;
-// until then summaries just skip the "work finished" push.
-const notifyBus = await import('./notify/bus.mjs').catch(() => null);
-const summarizer = createSummarizer(config.summary, store, { notify: notifyBus?.notify });
+// Summaries send their own "work finished" push once the model is done.
+const summarizer = createSummarizer(config.summary, store, { notify });
 const feed = createFeed(config, store, { summarizer });
 scheduler.register(feed.collector);
 const docket = createDocket(store, config.docket);
+if (!validTimezone(config.notify.timezone)) {
+  console.warn(`[notify] unknown time zone "${config.notify.timezone}", using America/New_York`);
+  config.notify.timezone = 'America/New_York';
+}
+const notifier = createNotifier({ store, config: config.notify });
+await notifier.ready;
+attachNotifier(notifier);
 const calls = createCalls({
   store,
   docket,
@@ -74,11 +83,21 @@ for (const c of knowledge.collectors) scheduler.register(c);
   const saved = await store.read('calls', { calls: [] });
   await knowledge.decisions.backfill(saved?.calls || []);
 }
-// Stage 4: register alert collectors here.
 await scheduler.restore();
 scheduler.start();
 
-const server = createApp({ config, scheduler, auth, feed, calls, docket, usage, health, knowledge });
+// Stage 4: phone alerts (watch turns collector changes into notify() calls)
+// and the morning digest. Both run off the notifier's one-minute tick.
+const watch = createWatch({ store, scheduler, calls, feed, notify, config });
+scheduler.onUpdate((id, s) => watch.onUpdate(id, s));
+calls.onNew(() => watch.onNewCall());
+const digest = createDigest({ store, scheduler, calls, docket, feed, notifier, notify, config });
+notifier.onTick((t) => watch.checkHung(t));
+notifier.onTick((t) => digest.maybeRun(t));
+await watch.prime();
+notifier.start();
+
+const server = createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, knowledge });
 // The docs index needs the repo list; on a first boot that arrives after the
 // first docs run, so run it again once the GitHub collector has had a go.
 setTimeout(() => { scheduler.run('docs').then(() => scheduler.run('wiki')); }, 90_000).unref();
@@ -90,6 +109,7 @@ server.listen(config.port, config.host, () => {
   console.log(`  claude:   ${config.agents.claudeDir || `(CLAUDE_DIR empty, will try ${config.agents.claudeDefaultDir})`}`);
   console.log(`  bridge:   ${config.bridge.token ? 'on (Claude Code hook can deliver answers)' : 'off (set BRIDGE_TOKEN to answer agents live)'}`);
   console.log(`  gemini:   ${config.agents.geminiDir || `(GEMINI_DIR empty, will try ${config.agents.geminiDefaultDir})`}`);
+  console.log(`  alerts:   web push on, digest ${notifier.settings.digest.enabled ? `at ${notifier.settings.digest.time}` : 'off'} (${notifier.settings.timezone})`);
   console.log(`  docker:   ${dockerHost || 'off (mount /var/run/docker.sock read-only or set DOCKER_HOST)'}`);
   console.log(`  backups:  ${config.health.backups.map((b) => b.label).join(', ') || 'none (set BACKUP_PATHS)'}`);
   console.log(`  docs:     ${config.github.token ? `every ${config.docs.refreshSeconds}s, wikis ${config.wiki.enabled ? 'via git' : 'off'}` : 'off (needs GITHUB_TOKEN)'}`);
@@ -99,6 +119,7 @@ server.listen(config.port, config.host, () => {
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
     scheduler.stop();
+    notifier.stop();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 3000).unref();
   });
