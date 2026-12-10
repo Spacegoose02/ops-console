@@ -157,6 +157,27 @@ registerTile({
 
 `render` returns `{ count, badgeTone, line, tone, sub }`; tones are `ok`, `warn`, `bad` or `info`, and all text is escaped. A classic script can use `(window.__opsTiles ||= []).push(def)` instead, in any load order.
 
+## Decisions Log, Docs & PDFs, Live Wiki
+
+**Decisions** keeps every call you settle, for good: the question, your answer (or "Dismissed" / "Moved to the Docket"), the agent, the repo and when. Calls themselves are pruned after `CALLS_KEEP_DAYS`; the log in `/data/decisions.json` is not. Calls settled before this feature existed are copied in on start. **Log a decision** adds one by hand, and you can filter by repo and agent.
+
+The search box (on the Decisions view, and the **Lookup** bar on the dashboard) searches four things at once, with a chip to narrow it:
+
+| Source | What's searched |
+| --- | --- |
+| Decisions | Answers, questions, repo and agent. |
+| Docs & PDFs | Markdown text, and PDF file names and paths (not PDF text). |
+| Wiki | GitHub wiki pages. |
+| Past chats | Your prompts and the agents' replies (not tool output) from Claude Code, Gemini CLI and Antigravity, going back `SEARCH_CHAT_DAYS`. Opening a hit shows the conversation with the matches marked. |
+
+**Docs** lists every Markdown and PDF file in every repo the GitHub token can see, with counts per repo. Markdown is rendered with GitHub-style tables, task lists, code blocks, callouts and images from the repo. PDFs open inline (with **Open full screen**, which iOS handles better than an inline frame). How it stays cheap on the API:
+
+- One tree call per repo, and only after the repo was pushed (it uses `pushed_at` from the repo list).
+- Files are downloaded by blob SHA into `/data/docs-cache/` and never again until they change. Markdown is downloaded while indexing (at most `DOCS_FETCH_PER_RUN` files per run, so a first index of many repos spreads over a few runs); PDFs the first time you open one. The cache is kept under `DOCS_CACHE_MB`.
+- `node_modules/`, `vendor/`, `dist/`, `build/` and similar folders are skipped (`DOCS_SKIP` to change the list).
+
+**Wiki** turns each repo into a browsable wiki: the root README is the home page, then everything under `docs/` (or `doc/`, `wiki/`), top-level Markdown files, sub-folder READMEs, and the repo's **GitHub wiki** when it has one. Links between pages stay inside the wiki. GitHub wikis have no REST API, so the container shallow-clones `<repo>.wiki.git` with `git` into `/data/wikis/` (read-only, with the same token passed through git's environment, never the URL) and refreshes it every `WIKI_REFRESH_HOURS`. Repos without a wiki are re-checked once a day. If a private repo's wiki never shows up, the token can't read it over git; `WIKI_GIT=false` turns the clones off.
+
 ## Deploy on Unraid
 
 ### 1. Create a read-only GitHub token
@@ -377,6 +398,14 @@ All settings are environment variables; see `.env.example` for the full list.
 | `CALLS_KEEP_DAYS` / `DOCKET_KEEP_DAYS` | `14` / `30` | How long decided calls and finished Docket items are kept. |
 | `INBOX_KEEP_DAYS` / `HANDOFF_KEEP_DAYS` | `30` / `90` | How long finished Inbox tasks and Handoffs entries are kept. |
 | `WATCH_PENDING_OVERDUE_MINUTES` / `WATCH_OWED_OVERDUE_MINUTES` / `WATCH_HELD_OVERDUE_MINUTES` | `30` / `120` / `30` | When the Watchers counts turn overdue. |
+| `DOCS_REFRESH_SECONDS` | `900` | How often repos are checked for new or changed docs. |
+| `DOCS_FETCH_PER_RUN` / `DOCS_CACHE_MB` | `300` / `1024` | Markdown files downloaded per run, and the size cap of `/data/docs-cache`. |
+| `DOCS_MAX_PDF_MB` / `DOCS_MAX_MD_KB` | `50` / `1024` | Largest PDF and Markdown file the console will fetch. |
+| `DOCS_SKIP` | `node_modules,vendor,…` | Folder names skipped anywhere in a path. |
+| `DOCS_INCLUDE_ARCHIVED` | `false` | Index archived repos too. |
+| `WIKI_GIT` / `WIKI_REFRESH_HOURS` | `true` / `6` | Clone GitHub wikis with git, and how often to refresh them. |
+| `SEARCH_CHAT_DAYS` | `90` | How far back past agent chats are searchable. `0` turns chat search off. |
+| `SEARCH_CHAT_TAIL_KB` | `4096` | Max bytes read from the end of each transcript for search. |
 | `DISK_CRIT_PERCENT` | `95` | Second, urgent disk alert. |
 | `DIGEST_TIME`, `NOTIFY_TZ` | `08:00`, `$TZ` or `America/New_York` | First-run defaults for the digest; change them later in the Digest tab. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | generated | Only to reuse keys from elsewhere (web-push format). Otherwise kept in `/data/vapid.json`. |
@@ -437,6 +466,7 @@ server/
   notify/              web push (webpush.mjs), notify() bus, watch (alerts from collectors), digest
   usage/               Claude usage from transcripts + exact status line reports
   health/              Docker containers (read-only API client) and backup freshness
+  knowledge/           Decisions Log, docs index, wiki clones, chat search
 bridge/ops-hook.mjs    Claude Code hook that delivers answers from Calls
 bridge/ops-statusline.mjs  Claude Code status line that reports exact plan usage
 public/                PWA (index.html, app.js, tiles.js, watchers.js, feed.js, calls.js, docket.js, inbox.js, handoffs.js, usage.js, health.js, digest.js, styles.css, sw.js, manifest)

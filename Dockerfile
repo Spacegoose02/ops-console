@@ -6,6 +6,9 @@ ENV NODE_ENV=production \
     PORT=4173 \
     DATA_DIR=/data
 
+# git: shallow clones of GitHub wikis for the Live Wiki (no other use).
+RUN apk add --no-cache git
+
 WORKDIR /app
 # git reads the local clones in /code (read-only; nothing is fetched or written).
 RUN apk add --no-cache git

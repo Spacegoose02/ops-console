@@ -28,7 +28,7 @@ const TYPES = {
 // the manifest/icons so iOS can install the PWA from the login screen).
 const PUBLIC_PATHS = new Set(['/login', '/login.js', '/api/health', '/styles.css', '/manifest.webmanifest', '/favicon.svg']);
 
-export function createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, inbox, handoffs, alertsTick, layout, sync, insights, local }) {
+export function createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, inbox, handoffs, alertsTick, layout, sync, insights, local, knowledge }) {
   const refreshCooldownMs = 30_000;
   let lastManualRefresh = 0;
   let bridgeSeenAt = null;
@@ -261,6 +261,7 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
         inbox: inbox ? inbox.summary() : null,
         handoffs: handoffs ? handoffs.summary() : null,
         watchers: await watchers(),
+        knowledge: knowledge ? knowledge.summary() : null,
       });
     }
 
@@ -444,6 +445,11 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
       const r = await health.unwatch(m[1]);
       if (r.changed) await scheduler.run('health');
       return send(res, r.ok ? 200 : 409, r);
+    }
+
+    if (knowledge && /^\/api\/(decisions|docs|wiki|search)(\/|$)/.test(p)) {
+      const handled = await knowledge.handle(req, res, url, { send, readJson });
+      if (handled !== false) return handled;
     }
 
     if (p.startsWith('/api/')) return send(res, 404, { error: 'not found' });

@@ -32,6 +32,9 @@
       <a href="#projects" data-view="projects" class="tab">Projects</a>
       <a href="#code" data-view="code" class="tab">Code</a>
       <a href="#sync" data-view="sync" class="tab">Sync <span id="sync-badge" class="badge warn" hidden></span></a>
+      <a href="#decisions" data-view="decisions" class="tab">Decisions</a>
+      <a href="#docs" data-view="docs" class="tab">Docs</a>
+      <a href="#wiki" data-view="wiki" class="tab">Wiki</a>
     </nav>
     <div class="actions">
       <span id="live" class="pill">connecting…</span>
@@ -46,6 +49,11 @@
       <div class="watcher-cards" id="watcher-cards"></div>
       <div class="chips services" id="watcher-services"></div>
     </details>
+
+    <form class="searchbar" data-global-search role="search" autocomplete="off">
+      <input type="search" placeholder="Search settled decisions, docs, wikis and past agent chats…" aria-label="Search" maxlength="300">
+      <button class="btn">Lookup</button>
+    </form>
 
     <div id="tile-home" class="tile-home"></div>
 
@@ -275,6 +283,62 @@
     </section>
   </main>
 
+  <main id="view-decisions" hidden>
+    <section class="panel">
+      <div class="panel-head"><h2>Search</h2><span class="muted" id="ks-meta"></span></div>
+      <form id="ks-form" class="toolbar" role="search" autocomplete="off">
+        <input id="ks-q" type="search" placeholder="Search settled decisions, docs, wikis and past agent chats…" maxlength="300">
+        <button class="btn primary">Search</button>
+      </form>
+      <div class="chipset" id="ks-scope" role="group" aria-label="Search in">
+        <button data-scope="all" class="chip-btn on">All</button>
+        <button data-scope="decisions" class="chip-btn">Decisions</button>
+        <button data-scope="docs" class="chip-btn">Docs &amp; PDFs</button>
+        <button data-scope="wiki" class="chip-btn">Wiki</button>
+        <button data-scope="chats" class="chip-btn">Past chats</button>
+      </div>
+      <div id="ks-results" class="ks-results"></div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>Decisions Log</h2><span class="muted" id="dec-meta"></span></div>
+      <div class="toolbar">
+        <select id="dec-project" aria-label="Repo"><option value="">All repos</option></select>
+        <select id="dec-agent" aria-label="Agent"><option value="">All agents</option></select>
+        <button id="dec-new" class="btn">Log a decision</button>
+      </div>
+      <form id="dec-add" class="edit-form card" hidden autocomplete="off">
+        <label>Question or topic <textarea name="question" rows="2" maxlength="4000" required></textarea></label>
+        <label>Decision <textarea name="answer" rows="2" maxlength="8000" required></textarea></label>
+        <label>Repo or project <input name="project" maxlength="120"></label>
+        <div class="card-actions"><button value="cancel" formnovalidate class="btn">Cancel</button><button value="save" class="btn primary">Save</button></div>
+      </form>
+      <div id="dec-list" class="list"></div>
+      <div class="card-actions"><button id="dec-more" class="btn" hidden>Show more</button></div>
+    </section>
+  </main>
+
+  <main id="view-docs" hidden>
+    <section class="panel">
+      <div class="panel-head"><h2 id="docs-crumbs" class="crumbs">Docs</h2><span class="muted" id="docs-meta"></span></div>
+      <div id="docs-body"></div>
+    </section>
+  </main>
+
+  <main id="view-wiki" hidden>
+    <section class="panel">
+      <div class="panel-head"><h2 id="wiki-crumbs" class="crumbs">Wiki</h2><span class="muted" id="wiki-meta"></span></div>
+      <div id="wiki-body"></div>
+    </section>
+  </main>
+
+  <dialog id="chat-dialog" class="wide">
+    <div class="dialog-head">
+      <div id="chat-head"></div>
+      <form method="dialog"><button class="btn">Close</button></form>
+    </div>
+    <ol class="timeline" id="chat-body"></ol>
+  </dialog>
+
   <dialog id="docket-dialog">
     <form id="docket-edit" method="dialog" class="edit-form">
       <label>Title <input name="title" maxlength="300" required></label>
@@ -319,5 +383,9 @@
   <script type="module" src="/inbox.js"></script>
   <script type="module" src="/handoffs.js"></script>
   <script type="module" src="/sync.js"></script>
+  <script type="module" src="/decisions.js"></script>
+  <script type="module" src="/docs.js"></script>
+  <script type="module" src="/wiki.js"></script>
+  <script type="module" src="/knowledge-tiles.js"></script>
 </body>
 </html>

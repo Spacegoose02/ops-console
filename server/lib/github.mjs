@@ -51,6 +51,30 @@ export class GitHubClient {
     return out;
   }
 
+  // Raw bytes of a blob or file (Accept: raw). No ETag caching: callers
+  // cache by blob sha, which never changes for the same content.
+  async raw(pathOrUrl, { maxBytes = 50 * 1024 * 1024 } = {}) {
+    const url = pathOrUrl.startsWith('http') ? pathOrUrl : `${this.apiUrl}${pathOrUrl}`;
+    const headers = {
+      Accept: 'application/vnd.github.raw+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'ops-console',
+    };
+    if (this.token) headers.Authorization = `Bearer ${this.token}`;
+    const res = await this.fetch(url, { headers });
+    this.#trackRate(res.headers);
+    if (!res.ok) {
+      const err = new Error(`GitHub ${res.status} for ${url}`);
+      err.status = res.status;
+      throw err;
+    }
+    const len = Number(res.headers.get('content-length'));
+    if (len > maxBytes) throw Object.assign(new Error(`file too large (${len} bytes)`), { status: 413 });
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > maxBytes) throw Object.assign(new Error(`file too large (${buf.length} bytes)`), { status: 413 });
+    return buf;
+  }
+
   #trackRate(h) {
     const limit = h.get('x-ratelimit-limit');
     if (limit == null) return;
