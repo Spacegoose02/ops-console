@@ -13,15 +13,17 @@ async function chownTree(dir, uid, gid) {
   }
 }
 
-export async function dropPrivileges(dataDir, env = process.env) {
+// extraGids: supplementary groups to keep, e.g. the Docker socket's group so
+// the container list still works after dropping root (see README).
+export async function dropPrivileges(dataDir, env = process.env, extraGids = []) {
   if (typeof process.getuid !== 'function' || process.getuid() !== 0) return null;
   if (env.PUID === '0' || !env.PUID) return null; // explicitly run as root
   const uid = Number(env.PUID);
   const gid = Number(env.PGID ?? env.PUID);
   await fs.mkdir(dataDir, { recursive: true });
   await chownTree(dataDir, uid, gid);
-  process.setgroups?.([gid]);
+  process.setgroups?.([...new Set([gid, ...extraGids.filter((g) => Number.isInteger(g) && g > 0)])]);
   process.setgid(gid);
   process.setuid(uid);
-  return { uid, gid };
+  return { uid, gid, extraGids };
 }

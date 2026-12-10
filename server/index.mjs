@@ -16,10 +16,19 @@ import { createNotifier, validTimezone } from './notify/index.mjs';
 import { attachNotifier, notify } from './notify/bus.mjs';
 import { createWatch } from './notify/watch.mjs';
 import { createDigest } from './notify/digest.mjs';
+import { createUsage } from './usage/index.mjs';
+import { createHealth, resolveDockerHost } from './health/index.mjs';
+import fs from 'node:fs/promises';
 
 const config = loadConfig();
-const dropped = await dropPrivileges(config.dataDir);
-if (dropped) console.log(`running as uid ${dropped.uid}, gid ${dropped.gid}`);
+// Keep the Docker socket's group when dropping root, so the container list
+// can still read it. A TCP socket proxy needs no group.
+const dockerHost = await resolveDockerHost(config.health.dockerHost);
+const socketGid = dockerHost.startsWith('unix://')
+  ? await fs.stat(dockerHost.slice('unix://'.length)).then((s) => s.gid, () => null)
+  : null;
+const dropped = await dropPrivileges(config.dataDir, process.env, socketGid ? [socketGid] : []);
+if (dropped) console.log(`running as uid ${dropped.uid}, gid ${dropped.gid}${socketGid ? `, docker socket group ${socketGid}` : ''}`);
 const store = new Store(config.dataDir);
 await store.init();
 
@@ -55,7 +64,10 @@ const calls = createCalls({
   feedAck: (ids, done) => feed.ack(ids, done),
   keepDays: config.calls.keepDays,
 });
-// Stage 4: register alert collectors here.
+const usage = createUsage(config, store);
+scheduler.register(usage.collector);
+const health = createHealth(config, store);
+scheduler.register(health.collector);
 await scheduler.restore();
 scheduler.start();
 
@@ -70,7 +82,7 @@ notifier.onTick((t) => digest.maybeRun(t));
 await watch.prime();
 notifier.start();
 
-const server = createApp({ config, scheduler, auth, feed, calls, docket, notifier, digest });
+const server = createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest });
 server.listen(config.port, config.host, () => {
   console.log(`ops-console listening on http://${config.host}:${config.port}`);
   console.log(`  data dir: ${config.dataDir}`);
@@ -80,6 +92,8 @@ server.listen(config.port, config.host, () => {
   console.log(`  bridge:   ${config.bridge.token ? 'on (Claude Code hook can deliver answers)' : 'off (set BRIDGE_TOKEN to answer agents live)'}`);
   console.log(`  gemini:   ${config.agents.geminiDir || `(GEMINI_DIR empty, will try ${config.agents.geminiDefaultDir})`}`);
   console.log(`  alerts:   web push on, digest ${notifier.settings.digest.enabled ? `at ${notifier.settings.digest.time}` : 'off'} (${notifier.settings.timezone})`);
+  console.log(`  docker:   ${dockerHost || 'off (mount /var/run/docker.sock read-only or set DOCKER_HOST)'}`);
+  console.log(`  backups:  ${config.health.backups.map((b) => b.label).join(', ') || 'none (set BACKUP_PATHS)'}`);
   console.log(`  summary:  ${summarizer.enabled ? `${config.summary.model} via ${config.summary.url}` : 'heuristic (set SUMMARY_LLM_URL and SUMMARY_LLM_MODEL for model summaries)'}`);
 });
 

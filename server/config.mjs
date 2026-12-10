@@ -20,6 +20,15 @@ export function parseLabeledPaths(v) {
   });
 }
 
+// "Appdata=/backups/appdata|48" -> [{label, path, maxAgeHours: 48}]
+export function parseBackupPaths(v) {
+  return parseLabeledPaths(v).map(({ label, path: p }) => {
+    const m = p.match(/^(.*?)\|(\d+)\s*h?$/i);
+    const clean = (s) => s.replace(/\|.*$/, '').trim();
+    return m ? { label: clean(label), path: m[1].trim(), maxAgeHours: Number(m[2]) } : { label, path: p };
+  });
+}
+
 export function loadConfig() {
   const dataDir = path.resolve(env.DATA_DIR || './data');
   return {
@@ -84,6 +93,31 @@ export function loadConfig() {
       // First-run defaults; both can be changed in the Digest tab.
       timezone: (env.NOTIFY_TZ || env.TZ || '').trim() || 'America/New_York',
       digestTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(env.DIGEST_TIME || '') ? env.DIGEST_TIME : '08:00',
+    },
+
+    // Usage meter. Claude Max limits are not published as token counts, so
+    // the meter is an estimate from transcript usage fields, calibrated by
+    // exact percentages that bridge/ops-statusline.mjs reports when installed.
+    usage: {
+      refreshSeconds: Math.max(30, int(env.USAGE_REFRESH_SECONDS, 120)),
+      // Optional fixed budgets in weighted tokens (see README). 0 = calibrate
+      // from the status line reports instead.
+      fiveHourBudget: int(env.CLAUDE_5H_BUDGET, 0),
+      weeklyBudget: int(env.CLAUDE_WEEKLY_BUDGET, 0),
+      warnPercent: int(env.USAGE_WARN_PERCENT, 80),
+    },
+
+    // Container and backup health.
+    health: {
+      // unix:///var/run/docker.sock (read-only mount) or
+      // tcp://docker-socket-proxy:2375. Empty = container list off.
+      dockerHost: (env.DOCKER_HOST ?? '').trim(),
+      watch: list(env.DOCKER_WATCH), // always expected to be running
+      ignore: list(env.DOCKER_IGNORE), // never flagged
+      refreshSeconds: Math.max(15, int(env.HEALTH_REFRESH_SECONDS, 60)),
+      // "Appdata=/backups/appdata|192,Flash=/backups/flash" (|hours optional)
+      backups: parseBackupPaths(env.BACKUP_PATHS),
+      backupMaxAgeHours: int(env.BACKUP_MAX_AGE_HOURS, 192),
     },
 
     // End-of-session summaries. Point SUMMARY_LLM_URL at Ollama

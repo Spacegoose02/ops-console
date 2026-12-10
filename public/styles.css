@@ -242,6 +242,16 @@ body.privacy .pii { filter: blur(6px); }
   .tab { font-size: 12px; padding: 5px 4px; gap: 3px; }
 }
 
+/* Usage & health */
+.meter { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; }
+.meter b { font-size: 26px; }
+.meter b.warn { color: var(--warn); }
+.meter b.bad { color: var(--bad); }
+.item.ctr .pill { padding: 3px 6px; }
+.item.ctr.ok .pill, .item.ctr.off .pill, .item.ctr.ignored .pill { border-color: transparent; }
+.item.ctr.off, .item.ctr.ignored { opacity: .65; }
+.item.ctr .btn { flex: none; font-size: 12px; padding: 5px 8px; }
+
 /* End-of-session summary on Feed cards */
 .session-sum { display: grid; gap: 6px; margin: 6px 0; }
 .sum-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }

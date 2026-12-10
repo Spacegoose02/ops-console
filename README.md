@@ -172,6 +172,62 @@ Leave `/api/health` covered too; Unraid's healthcheck calls the container direct
 
 Open the URL in Safari (iOS) or Chrome (Android), sign in, then Share → **Add to Home Screen**. On iOS this step is required for phone alerts: turn them on from the Home Screen app, not from a Safari tab (see Stage 4).
 
+## Usage meter
+
+The **Usage** panel shows Claude plan usage for the 5-hour window and the week, plus Gemini CLI and Antigravity activity. Each Claude card says where its number comes from:
+
+| Badge | Source | How exact |
+| --- | --- | --- |
+| **exact** | Claude Code's own `rate_limits` (the same % as `/usage`), sent by the status line script below in the last 10 minutes. | Exact. Counts everything on your plan, including claude.ai chat and other machines. |
+| **estimate** | Tokens from the transcripts in `/agents/claude`, turned into a % using the ratio seen at the last exact report (or your `CLAUDE_5H_BUDGET` / `CLAUDE_WEEKLY_BUDGET`). | Approximate. Only sees sessions in the mounted folder, and weighs token types by API price ratios (output 5×, cache write 1.25×, cache read 0.1×), which is a guess at how Anthropic counts. |
+| **tokens only** | Transcript tokens with no exact report or budget yet. | Token counts are exact, but there's no %: Anthropic doesn't publish Max limits as token counts. |
+
+Without exact reports, the 5-hour window is guessed (it starts at the first message after the last window ran out, rounded down to the hour) and the week is a rolling 7 days. Once the status line has reported, both windows use Claude's real reset times.
+
+Google keeps no quota or limit data on disk, so Gemini and Antigravity show activity only: Antigravity conversations and steps from its index, and Gemini CLI replies (with token counts where the CLI recorded them).
+
+### Exact numbers: the status line
+
+1. Set `BRIDGE_TOKEN` on the container (the same token the Calls hook uses).
+2. Copy `bridge/ops-statusline.mjs` to the machine where Claude Code runs, for example `~/.claude/ops-statusline.mjs`.
+3. In `~/.claude/settings.json`, next to the `env` block from the Calls section:
+
+```json
+{
+  "env": { "OPS_URL": "http://192.168.1.10:4173", "OPS_BRIDGE_TOKEN": "<same as BRIDGE_TOKEN>" },
+  "statusLine": { "type": "command", "command": "node ~/.claude/ops-statusline.mjs", "refreshInterval": 60 }
+}
+```
+
+It prints `Opus · 5h 37% · 7d 22%` as your status line and posts the numbers to the console at most once a minute. If you already have a status line, set `OPS_STATUSLINE_QUIET=1` and call this script from yours with the same stdin. `rate_limits` is only present on Pro, Max and Ultra plans, after the session's first reply.
+
+The console sends a `usage` alert when either window passes `USAGE_WARN_PERCENT` (80 by default).
+
+## Containers & backups
+
+The **Containers & backups** panel lists every Docker container with its state, uptime, restart count and health check, and checks that each backup folder has a recent file.
+
+A container is **watched** once the console has seen it running, plus anything in `DOCKER_WATCH`. A watched container that stops, loops on restart or fails its health check is flagged **down** and sends a `container-down` alert. If you stopped it on purpose, tap **Intentionally stopped** and it's left alone until it runs again. Containers that were already stopped when the console first saw them aren't flagged. `DOCKER_IGNORE` hides containers from alerts entirely.
+
+A backup folder is flagged when its newest file (up to three folders down, so dated run folders work) is older than its max age, or when the newest run folder has "fail" in its name, which is how the Appdata Backup plugin marks a failed run. That sends a `backup-failed` alert.
+
+```
+BACKUP_PATHS=Appdata=/backups/appdata|192,Flash=/backups/flash|48
+```
+
+Mount each host folder read-only (the template has a slot for the Appdata Backup destination, usually `/mnt/user/backups/appdata`).
+
+### Docker access and its security tradeoff
+
+The console only ever sends `GET` requests to Docker. But **mounting `/var/run/docker.sock` read-only doesn't make the Docker API read-only**: `:ro` only stops the file from being replaced, and anything that can open the socket can create, start or exec into containers, which is root on the host. If someone got code running inside ops-console, the socket would hand them the whole server.
+
+Two ways to set it up:
+
+1. **Socket proxy (recommended).** Run [docker-socket-proxy](https://github.com/Tecnativa/docker-socket-proxy) with `CONTAINERS=1` and `POST=0`, which only lets `GET /containers/...` through, and set `DOCKER_HOST=tcp://dockerproxy:2375` on ops-console. Leave the socket path in the template empty. On Unraid: add `ghcr.io/tecnativa/docker-socket-proxy` from Community Apps or the Docker tab, mount `/var/run/docker.sock` into it read-only, set those two variables, and put both containers on the same custom network (or use the proxy's IP). Don't publish the proxy's port.
+2. **Socket mount (simpler).** Keep the template's `/var/run/docker.sock` mapping. The console adds the socket's group to its process when it drops to `PUID:PGID`, so it can read the socket without running as root. If the socket belongs to group 0 on your box, that won't work: use the proxy instead of running the container as root.
+
+Push alerts (`container-down`, `backup-failed`, `usage`) go through the stage 4 alert bus when it's installed. Until then they're logged once per problem in the container log. Both collectors also provide `digest()` lines for the daily summary.
+
 ## Configuration
 
 All settings are environment variables; see `.env.example` for the full list.
@@ -243,8 +299,11 @@ server/
   calls/               open decisions, option parsing, hook bridge
   docket/              work queue
   notify/              web push (webpush.mjs), notify() bus, watch (alerts from collectors), digest
+  usage/               Claude usage from transcripts + exact status line reports
+  health/              Docker containers (read-only API client) and backup freshness
 bridge/ops-hook.mjs    Claude Code hook that delivers answers from Calls
-public/                PWA (index.html, app.js, feed.js, calls.js, docket.js, digest.js, styles.css, sw.js, manifest)
+bridge/ops-statusline.mjs  Claude Code status line that reports exact plan usage
+public/                PWA (index.html, app.js, feed.js, calls.js, docket.js, usage.js, health.js, digest.js, styles.css, sw.js, manifest)
 unraid/                Unraid Docker template
 ```
 

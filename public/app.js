@@ -86,9 +86,14 @@ function renderStats(c) {
   const active = (c.agents?.data?.agents || []).filter((a) => a.state === 'active').length;
   const calls = state.calls?.open ?? c.feed?.data?.totals?.needsYou;
   const queued = state.docket ? state.docket.counts.todo + state.docket.counts.doing : null;
+  const five = c.usage?.data?.claude?.fiveHour?.percent;
+  const warnPct = c.usage?.data?.warnPercent ?? 80;
+  const down = c.health?.data?.totals?.down;
   $('#stats').innerHTML = [
     `<a class="stat ${calls ? 'bad' : ''}" href="#calls"><div class="label">Open calls</div><div class="value">${calls ?? '–'}</div></a>`,
     `<a class="stat" href="#docket"><div class="label">Docket</div><div class="value">${queued ?? '–'}</div></a>`,
+    five && five.source !== 'idle' ? stat('Claude 5h', `${five.source === 'exact' ? '' : '≈'}${Math.round(five.value)}%`, five.value >= 95 ? 'bad' : five.value >= warnPct ? 'warn' : '') : '',
+    down != null ? `<a class="stat ${down ? 'bad' : ''}" href="#health-panel"><div class="label">Down</div><div class="value">${down}</div></a>` : '',
     stat('Repos', t.repos ?? '–'),
     stat('Open PRs', t.openPulls ?? '–', t.openPulls ? 'warn' : ''),
     stat('Failing CI', t.failing ?? '–', t.failing ? 'bad' : ''),

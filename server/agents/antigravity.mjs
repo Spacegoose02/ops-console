@@ -192,3 +192,21 @@ export function antigravity(def) {
     },
   };
 }
+
+// For the usage meter: conversations touched since sinceMs and their step
+// counts. Antigravity keeps no token counts or quota on disk, so this is
+// activity, not usage.
+export async function antigravityActivity(dir, sinceMs) {
+  const dbPath = await findAntigravityDb(dir);
+  if (!dbPath) return null;
+  const db = await openCopy(dbPath);
+  try {
+    return db
+      .prepare(`SELECT conversation_id, step_count, last_modified_time FROM conversation_summaries WHERE ${TOP_LEVEL}`)
+      .all()
+      .map((r) => ({ id: r.conversation_id, steps: Number(r.step_count) || 0, mtime: parseAgTime(r.last_modified_time) }))
+      .filter((r) => r.mtime >= sinceMs);
+  } finally {
+    db.close();
+  }
+}
