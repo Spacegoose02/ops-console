@@ -107,7 +107,7 @@ All settings are environment variables; see `.env.example` for the full list.
 | `DISK_PATHS` | `Data=/data` | `Label=/container/path` pairs. Mount host paths read-only. |
 | `DISK_WARN_PERCENT` | `85` | Disk bar turns red above this. |
 | `OPS_PASSWORD` | – | Optional in-app password. |
-| `CLAUDE_DIR`, `GEMINI_DIR`, `OLLAMA_URL` | – | Quick agent setup. For more control use `/data/agents.json`. |
+| `CLAUDE_DIR`, `GEMINI_DIR`, `OLLAMA_URL` | – | Quick agent setup. If `CLAUDE_DIR` / `GEMINI_DIR` are empty, `/agents/claude` and `/agents/gemini` are used when mounted. For more control use `/data/agents.json`. |
 | `FEED_WINDOW_HOURS` | `48` | How far back the Feed looks. |
 | `FEED_TAIL_KB` | `1024` | Max bytes read from the end of each transcript. |
 | `FEED_MAX_SESSIONS` | `40` | Most recent sessions shown. |

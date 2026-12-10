@@ -36,7 +36,7 @@ export function geminiCli(def) {
         });
     },
     async status() {
-      if (!root) return { state: 'unconfigured', summary: 'Set GEMINI_DIR to a read-only mount of ~/.gemini' };
+      if (!root) return { state: 'unconfigured', summary: 'No folder: mount ~/.gemini read-only at /agents/gemini, or set GEMINI_DIR' };
       if (!(await dirExists(root))) return { state: 'offline', summary: `Folder not found: ${root}` };
       const tmp = (await dirExists(path.join(root, 'tmp'))) ? path.join(root, 'tmp') : root;
       const files = await scanActivity(tmp, { match: (f) => /\.(json|jsonl)$/.test(f), maxDepth: 4 });

@@ -146,6 +146,23 @@ test('agents collector reads claude session activity from disk', async () => {
   assert.equal(decodeProject('-home-me-code-mygame'), 'mygame');
 });
 
+test('agents fall back to the conventional mount when the env var is empty', async () => {
+  const dir = await tmp();
+  await fs.mkdir(path.join(dir, 'projects', '-C-Users-me-code-app'), { recursive: true });
+  await fs.writeFile(path.join(dir, 'projects', '-C-Users-me-code-app', 's.jsonl'), '{}\n');
+  const c = createAgentsCollector({
+    agents: {
+      configFile: path.join(dir, 'none.json'), claudeDir: '', geminiDir: '', ollamaUrl: '', refreshSeconds: 60,
+      claudeDefaultDir: dir, geminiDefaultDir: path.join(dir, 'not-mounted'),
+    },
+  });
+  const { agents } = await c.run();
+  assert.equal(agents.find((a) => a.id === 'claude').state, 'active');
+  const gemini = agents.find((a) => a.id === 'gemini');
+  assert.equal(gemini.state, 'unconfigured');
+  assert.match(gemini.summary, /\/agents\/gemini/);
+});
+
 test('agents.json overrides defaults and flags unknown types', async () => {
   const dir = await tmp();
   const file = path.join(dir, 'agents.json');

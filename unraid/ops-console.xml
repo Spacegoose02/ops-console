@@ -25,7 +25,9 @@
   <Config Name="Repo affiliation" Target="GITHUB_AFFILIATION" Default="owner" Mode="" Description="owner, or owner,collaborator,organization_member" Type="Variable" Display="advanced" Required="false" Mask="false">owner</Config>
   <Config Name="Exclude repos" Target="GITHUB_EXCLUDE" Default="" Mode="" Description="Comma list of owner/name or owner/prefix*" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="Host label" Target="HOST_LABEL" Default="unraid" Mode="" Description="Name shown on the Server card." Type="Variable" Display="advanced" Required="false" Mask="false">unraid</Config>
-  <Config Name="Claude folder" Target="CLAUDE_DIR" Default="" Mode="" Description="Container path of a read-only ~/.claude mount (optional)." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
-  <Config Name="Gemini folder" Target="GEMINI_DIR" Default="" Mode="" Description="Container path of a read-only ~/.gemini mount (optional)." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Claude folder (read-only)" Target="/agents/claude" Default="" Mode="ro" Description="Host path of your ~/.claude folder, e.g. an Unassigned Devices SMB mount under /mnt/remotes. Optional." Type="Path" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Gemini folder (read-only)" Target="/agents/gemini" Default="" Mode="ro" Description="Host path of your ~/.gemini folder. Optional." Type="Path" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Claude dir override" Target="CLAUDE_DIR" Default="" Mode="" Description="Leave empty: /agents/claude is used when mounted." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Gemini dir override" Target="GEMINI_DIR" Default="" Mode="" Description="Leave empty: /agents/gemini is used when mounted." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="Ollama URL" Target="OLLAMA_URL" Default="" Mode="" Description="e.g. http://192.168.1.50:11434 (optional)." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
 </Container>
