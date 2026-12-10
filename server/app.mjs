@@ -27,7 +27,7 @@ const TYPES = {
 // the manifest/icons so iOS can install the PWA from the login screen).
 const PUBLIC_PATHS = new Set(['/login', '/login.js', '/api/health', '/styles.css', '/manifest.webmanifest', '/favicon.svg']);
 
-export function createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, knowledge }) {
+export function createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, sync, knowledge }) {
   const refreshCooldownMs = 30_000;
   let lastManualRefresh = 0;
 
@@ -296,6 +296,24 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
         const body = await readJson(req);
         return send(res, 200, await digest.run({ push: body.push === true }));
       }
+    }
+    // GitHub <-> Forgejo sync.
+    if (sync && p === '/api/sync' && req.method === 'GET') {
+      const st = scheduler.state.sync || {};
+      return send(res, 200, { ...(st.data || {}), settings: sync.settings, updatedAt: st.updatedAt, running: st.running, error: st.error });
+    }
+    if (sync && p === '/api/sync/settings' && req.method === 'POST') {
+      const settings = await sync.updateSettings(await readJson(req));
+      scheduler.run('sync');
+      return send(res, 200, { settings });
+    }
+    if (sync && p === '/api/sync/action' && req.method === 'POST') {
+      const body = await readJson(req);
+      const repo = typeof body.repo === 'string' ? body.repo.slice(0, 300) : '';
+      if (!repo || !['sync', 'create', 'replace'].includes(body.action)) return send(res, 400, { error: 'repo and action required' });
+      const r = await sync.action(repo, body.action, { confirm: body.confirm === true });
+      if (r.ok) setTimeout(() => scheduler.run('sync'), body.action === 'sync' ? 8000 : 3000).unref?.();
+      return send(res, r.ok ? 200 : 409, r);
     }
     m = p.match(/^\/api\/health\/containers\/([\w.-]{1,128})\/unwatch$/);
     if (m && req.method === 'POST' && health) {

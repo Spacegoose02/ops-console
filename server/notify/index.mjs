@@ -17,6 +17,7 @@ export const TYPES = {
   'needs-you': { label: 'Agent needs you', hint: 'A question, plan or permission prompt (Feed or Calls)', repeatMinutes: 10, urgency: 'high' },
   'agent-done': { label: 'Agent finished work', hint: 'A session went quiet after working', repeatMinutes: 360 },
   'ci-failing': { label: 'CI failing', hint: 'Default branch CI turned red', repeatMinutes: 720 },
+  'repo-drift': { label: 'Forgejo out of sync', hint: 'A Forgejo copy stayed out of sync with GitHub', repeatMinutes: 1440 },
   'watcher-down': { label: 'Watcher or agent down', hint: 'A collector keeps failing, or an agent went offline', repeatMinutes: 360, urgency: 'high' },
   'container-down': { label: 'Container down', hint: 'A Docker container stopped or is unhealthy', repeatMinutes: 360, urgency: 'high' },
   'backup-failed': { label: 'Backup problems', hint: 'A backup failed or is overdue', repeatMinutes: 720 },

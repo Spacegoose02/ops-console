@@ -20,6 +20,8 @@ import { createUsage } from './usage/index.mjs';
 import { createHealth, resolveDockerHost } from './health/index.mjs';
 import { createKnowledge } from './knowledge/index.mjs';
 import fs from 'node:fs/promises';
+import { createForgejoSource } from './sources/forgejo.mjs';
+import { createSync } from './sync/index.mjs';
 
 const config = loadConfig();
 // Keep the Docker socket's group when dropping root, so the container list
@@ -69,6 +71,13 @@ const usage = createUsage(config, store);
 scheduler.register(usage.collector);
 const health = createHealth(config, store);
 scheduler.register(health.collector);
+const forgejo = createForgejoSource(config.forgejo);
+const sync = createSync({ config, store, source: forgejo, notify, githubState: () => scheduler.state.github });
+scheduler.register(sync.collector);
+// The first comparison needs the GitHub list; run it as soon as that lands.
+scheduler.onUpdate((id, s) => {
+  if (id === 'github' && s.data?.configured && (!scheduler.state.sync.data || scheduler.state.sync.data.waiting)) scheduler.run('sync');
+});
 // Decisions Log, Docs & PDFs, Live Wiki and search.
 const knowledge = createKnowledge(config, store, { getRepos: () => scheduler.state.github?.data?.repos || [] });
 for (const c of knowledge.collectors) scheduler.register(c);
@@ -97,7 +106,7 @@ notifier.onTick((t) => digest.maybeRun(t));
 await watch.prime();
 notifier.start();
 
-const server = createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, knowledge });
+const server = createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, sync, knowledge });
 // The docs index needs the repo list; on a first boot that arrives after the
 // first docs run, so run it again once the GitHub collector has had a go.
 setTimeout(() => { scheduler.run('docs').then(() => scheduler.run('wiki')); }, 90_000).unref();
@@ -105,6 +114,7 @@ server.listen(config.port, config.host, () => {
   console.log(`ops-console listening on http://${config.host}:${config.port}`);
   console.log(`  data dir: ${config.dataDir}`);
   console.log(`  github:   ${config.github.token ? 'token set' : 'NO TOKEN (set GITHUB_TOKEN)'}`);
+  console.log(`  forgejo:  ${forgejo.configured ? `${config.forgejo.url} (sync ${sync.settings.direction})` : 'off (set FORGEJO_URL and FORGEJO_TOKEN)'}`);
   console.log(`  password: ${auth.enabled ? 'on' : 'off (rely on Cloudflare Access)'}`);
   console.log(`  claude:   ${config.agents.claudeDir || `(CLAUDE_DIR empty, will try ${config.agents.claudeDefaultDir})`}`);
   console.log(`  bridge:   ${config.bridge.token ? 'on (Claude Code hook can deliver answers)' : 'off (set BRIDGE_TOKEN to answer agents live)'}`);

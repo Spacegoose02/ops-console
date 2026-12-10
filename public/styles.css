@@ -364,3 +364,7 @@ dialog.wide { width: min(900px, 96vw); }
 main { grid-template-columns: minmax(0, 1fr); }
 .list { grid-template-columns: minmax(0, 1fr); }
 .md th, .md td { min-width: 7em; }
+/* Sync */
+.badge.warn { background: var(--warn); color: #111; }
+#sync-stats { margin: 10px 0; }
+#view-sync .card-actions:empty { display: none; }

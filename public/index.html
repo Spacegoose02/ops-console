@@ -27,6 +27,7 @@
       <a href="#calls" data-view="calls" class="tab">Calls <span id="calls-badge" class="badge" hidden></span></a>
       <a href="#docket" data-view="docket" class="tab">Docket <span id="docket-badge" class="badge info" hidden></span></a>
       <a href="#digest" data-view="digest" class="tab">Digest</a>
+      <a href="#sync" data-view="sync" class="tab">Sync <span id="sync-badge" class="badge warn" hidden></span></a>
       <a href="#decisions" data-view="decisions" class="tab">Decisions</a>
       <a href="#docs" data-view="docs" class="tab">Docs</a>
       <a href="#wiki" data-view="wiki" class="tab">Wiki</a>
@@ -183,6 +184,30 @@
     </section>
   </main>
 
+  <main id="view-sync" hidden>
+    <section class="panel">
+      <div class="panel-head"><h2>GitHub ↔ Forgejo</h2><span class="muted" id="sync-meta"></span></div>
+      <div id="sync-setup" class="hint" hidden></div>
+      <div class="toolbar" id="sync-controls" hidden>
+        <div class="chipset" id="sync-direction" role="group" aria-label="Sync direction">
+          <button data-direction="github-to-forgejo" class="chip-btn">GitHub → Forgejo</button>
+          <button data-direction="off" class="chip-btn">Watch only</button>
+        </div>
+        <label class="check"><input type="checkbox" id="sync-auto"> Auto-sync mirrors that fall behind</label>
+        <div class="chipset" id="sync-filter" role="group" aria-label="Show">
+          <button data-show="drift" class="chip-btn on">Out of sync</button>
+          <button data-show="all" class="chip-btn">All</button>
+        </div>
+      </div>
+      <section id="sync-stats" class="stats"></section>
+      <div class="grid two" id="sync-pairs"></div>
+    </section>
+    <section class="panel" id="sync-missing-panel" hidden>
+      <div class="panel-head"><h2>Only on one side</h2><span class="muted" id="sync-missing-meta"></span></div>
+      <div class="grid two" id="sync-missing"></div>
+    </section>
+  </main>
+
   <main id="view-decisions" hidden>
     <section class="panel">
       <div class="panel-head"><h2>Search</h2><span class="muted" id="ks-meta"></span></div>
@@ -276,6 +301,7 @@
   <script type="module" src="/digest.js"></script>
   <script type="module" src="/usage.js"></script>
   <script type="module" src="/health.js"></script>
+  <script type="module" src="/sync.js"></script>
   <script type="module" src="/decisions.js"></script>
   <script type="module" src="/docs.js"></script>
   <script type="module" src="/wiki.js"></script>
