@@ -374,6 +374,9 @@ dialog.wide { width: min(900px, 96vw); }
 .wiki-group a { color: var(--text); text-decoration: none; font-size: 13px; padding: 3px 6px; border-radius: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wiki-group a:hover { background: var(--panel); }
 .wiki-group a.on { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); }
+.wiki-group a.depth-1 { padding-left: 18px; }
+.wiki-group a.depth-2 { padding-left: 30px; }
+.wiki-group a.depth-3, .wiki-group a.depth-4 { padding-left: 42px; }
 .wiki-links { display: grid; gap: 4px; margin-top: 12px; font-size: 12px; }
 .wiki-links a { color: var(--info); }
 .wiki-title { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin-bottom: 14px; }

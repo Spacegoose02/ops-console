@@ -166,7 +166,7 @@ The search box (on the Decisions view, and the **Lookup** bar on the dashboard) 
 | Source | What's searched |
 | --- | --- |
 | Decisions | Answers, questions, repo and agent. |
-| Docs & PDFs | Markdown text, and PDF file names and paths (not PDF text). |
+| Docs & PDFs | Markdown text, and PDF file names and paths (not PDF text). Racky notebook pages too, when set up. |
 | Wiki | GitHub wiki pages. |
 | Past chats | Your prompts and the agents' replies (not tool output) from Claude Code, Gemini CLI and Antigravity, going back `SEARCH_CHAT_DAYS`. Opening a hit shows the conversation with the matches marked. |
 
@@ -177,6 +177,16 @@ The search box (on the Decisions view, and the **Lookup** bar on the dashboard) 
 - `node_modules/`, `vendor/`, `dist/`, `build/` and similar folders are skipped (`DOCS_SKIP` to change the list).
 
 **Wiki** turns each repo into a browsable wiki: the root README is the home page, then everything under `docs/` (or `doc/`, `wiki/`), top-level Markdown files, sub-folder READMEs, and the repo's **GitHub wiki** when it has one. Links between pages stay inside the wiki. GitHub wikis have no REST API, so the container shallow-clones `<repo>.wiki.git` with `git` into `/data/wikis/` (read-only, with the same token passed through git's environment, never the URL) and refreshes it every `WIKI_REFRESH_HOURS`. Repos without a wiki are re-checked once a day. If a private repo's wiki never shows up, the token can't read it over git; `WIKI_GIT=false` turns the clones off.
+
+### Racky notebooks
+
+Notebooks from [Racky](https://github.com/Spacegoose02/racky) can sit next to your repos as a docs source. Set `RACKY_URL` and `RACKY_TOKEN` (a **read** token from Racky's Settings, `rk_...`; the console only ever makes GET requests). Each notebook then shows up:
+
+- in **Docs** as `racky/<notebook>`, one page per note, with sub-pages in their parent's folder;
+- in the **Wiki** with the notebook's own page order and nesting (a note called Home, Index or README is the home page);
+- in **search**, under Docs & PDFs.
+
+`[[Wiki links]]` and links to other notes (`/n/<id>`) stay inside the console, images in notes are fetched with the token, and every page links back to **Open in Racky**. End-to-end encrypted notebooks are skipped. Each run makes one list call per notebook and downloads only notes whose version changed (cached in `/data/racky-cache/`).
 
 ## Deploy on Unraid
 
@@ -404,6 +414,10 @@ All settings are environment variables; see `.env.example` for the full list.
 | `DOCS_SKIP` | `node_modules,vendor,…` | Folder names skipped anywhere in a path. |
 | `DOCS_INCLUDE_ARCHIVED` | `false` | Index archived repos too. |
 | `WIKI_GIT` / `WIKI_REFRESH_HOURS` | `true` / `6` | Clone GitHub wikis with git, and how often to refresh them. |
+| `RACKY_URL` / `RACKY_TOKEN` | – | Racky server address and a read API token. Both set = Racky notebooks in Docs, Wiki and search. |
+| `RACKY_PUBLIC_URL` | `$RACKY_URL` | Address used for **Open in Racky** links, when the browser reaches Racky somewhere else. |
+| `RACKY_NOTEBOOKS` | all | Comma-separated notebook slugs (or ids) to include. |
+| `RACKY_REFRESH_SECONDS` | `600` | How often notebooks are checked for changed notes. |
 | `SEARCH_CHAT_DAYS` | `90` | How far back past agent chats are searchable. `0` turns chat search off. |
 | `SEARCH_CHAT_TAIL_KB` | `4096` | Max bytes read from the end of each transcript for search. |
 | `DISK_CRIT_PERCENT` | `95` | Second, urgent disk alert. |
@@ -466,7 +480,7 @@ server/
   notify/              web push (webpush.mjs), notify() bus, watch (alerts from collectors), digest
   usage/               Claude usage from transcripts + exact status line reports
   health/              Docker containers (read-only API client) and backup freshness
-  knowledge/           Decisions Log, docs index, wiki clones, chat search
+  knowledge/           Decisions Log, docs index, wiki clones, Racky notebooks, chat search
 bridge/ops-hook.mjs    Claude Code hook that delivers answers from Calls
 bridge/ops-statusline.mjs  Claude Code status line that reports exact plan usage
 public/                PWA (index.html, app.js, tiles.js, watchers.js, feed.js, calls.js, docket.js, inbox.js, handoffs.js, usage.js, health.js, digest.js, styles.css, sw.js, manifest)

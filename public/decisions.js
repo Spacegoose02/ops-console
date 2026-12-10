@@ -39,9 +39,9 @@ function renderResults(r, q) {
       <a class="item hit" href="#docs/${encPath(d.repo)}/${encPath(d.path)}">
         <span class="kind ${d.kind}">${d.kind === 'pdf' ? 'PDF' : 'MD'}</span>
         <div class="item-main">
-          <div class="one-line"><b>${mark(esc(d.path), q)}</b></div>
+          <div class="one-line"><b>${mark(esc(d.title || d.path), q)}</b></div>
           ${d.snippet ? `<div class="muted">${mark(esc(d.snippet), q)}</div>` : ''}
-          <div class="chips"><span class="chip pii">${esc(d.repo)}</span></div>
+          <div class="chips"><span class="chip pii">${esc(d.repo)}</span>${d.source === 'racky' ? '<span class="chip">Racky</span>' : ''}</div>
         </div>
       </a>`],
     ['wiki', 'Wiki', r.wiki, (d) => `

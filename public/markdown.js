@@ -21,6 +21,7 @@ export function safeUrl(u) {
  * opts.link(href)  -> { href, attrs? } for relative links (null = leave)
  * opts.image(src)  -> URL for relative images
  * opts.wikiLink(name) -> href for [[Page]]
+ * opts.wikiTitleFirst  -> [[Page|Label]] (Racky) instead of [[Label|Page]] (GitHub wiki)
  */
 export function renderMarkdown(src, opts = {}) {
   const ids = new Map();
@@ -218,9 +219,9 @@ export function renderMarkdown(src, opts = {}) {
     s = s.replace(/!\[([^\]]*)\]\(\s*(&lt;)?([^\s)]+?)(&gt;)?(?:\s+&quot;([^&]*)&quot;)?\s*\)/g, (_, alt, _a, src) => keep(imgTag(unesc(src), unesc(alt))));
     s = s.replace(/\[([^\]]+)\]\(\s*(&lt;)?([^\s)]+?)(&gt;)?(?:\s+&quot;([^&]*)&quot;)?\s*\)/g, (_, label, _a, href, _b, title) => keep(linkTag(unesc(href), label, title ? unesc(title) : '')));
     s = s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => {
-      // GitHub wiki: [[Page]] or [[Label|Page]]
-      const label = a;
-      const page = (b || a).trim();
+      // GitHub wiki: [[Page]] or [[Label|Page]]; Racky: [[Page]] or [[Page|Label]]
+      const label = opts.wikiTitleFirst ? b || a : a;
+      const page = (opts.wikiTitleFirst ? a : b || a).trim();
       const href = opts.wikiLink ? opts.wikiLink(unesc(page)) : null;
       return href ? keep(`<a href="${esc(href)}">${label}</a>`) : label;
     });

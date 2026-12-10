@@ -68,3 +68,15 @@ export function mark(escaped, q) {
 export function applyBars(root = document) {
   root.querySelectorAll('[data-w]').forEach((el) => { el.style.width = `${el.dataset.w}%`; });
 }
+
+// Racky notes link to each other by id (`/n/<id>`, also `/#/n/<id>` or a full
+// URL to the same server) and by title (`[[Title]]`, `[[Title#Heading]]`).
+// Returns the matching file from the notebook, or null.
+export function rackyTarget(files, { href, title } = {}) {
+  if (href) {
+    const id = /^(?:[a-z]+:\/\/[^/]+)?\/(?:#\/)?n\/([A-Za-z0-9_-]{8,64})\b/i.exec(href)?.[1];
+    return id ? files.find((f) => f.id === id) || null : null;
+  }
+  const t = String(title || '').split('#')[0].trim().toLowerCase();
+  return t ? files.find((f) => String(f.title).trim().toLowerCase() === t) || null : null;
+}

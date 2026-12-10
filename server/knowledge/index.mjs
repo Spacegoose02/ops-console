@@ -5,10 +5,12 @@ import { createDecisions } from './decisions.mjs';
 import { createDocs } from './docs.mjs';
 import { createWiki } from './wiki.mjs';
 import { createChats } from './chats.mjs';
+import { createRacky } from './racky.mjs';
 
-export function createKnowledge(config, store, { getRepos = () => [], client, exec, log } = {}) {
+export function createKnowledge(config, store, { getRepos = () => [], client, rackyClient, exec, log } = {}) {
   const decisions = createDecisions(store);
-  const docs = createDocs(config, store, { getRepos, client, log });
+  const racky = createRacky(config, store, { client: rackyClient, log });
+  const docs = createDocs(config, store, { getRepos, client, racky, log });
   const wiki = createWiki(config, store, { docs, getRepos, exec, log });
   const chats = createChats(config, store, { log });
 
@@ -87,12 +89,13 @@ export function createKnowledge(config, store, { getRepos = () => [], client, ex
   }
 
   return {
-    ready: Promise.all([decisions.ready, docs.ready, wiki.ready, chats.ready]),
+    ready: Promise.all([decisions.ready, docs.ready, wiki.ready, chats.ready, racky.ready]),
     decisions,
     docs,
     wiki,
     chats,
-    collectors: [docs.collector, wiki.collector, chats.collector],
+    racky,
+    collectors: [docs.collector, wiki.collector, chats.collector, ...(racky.enabled ? [racky.collector] : [])],
     summary,
     search,
     handle,

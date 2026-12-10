@@ -1,6 +1,6 @@
 // App-shell cache so the PWA opens instantly and shows the last data offline.
 // API calls always go to the network first.
-const CACHE = 'ops-shell-v10';
+const CACHE = 'ops-shell-v11';
 const SHELL = ['/', '/app.js', '/feed.js', '/calls.js', '/docket.js', '/digest.js', '/sync.js', '/projects.js', '/tiles.js', '/watchers.js', '/inbox.js', '/handoffs.js', '/usage.js', '/health.js', '/decisions.js', '/docs.js', '/wiki.js', '/markdown.js', '/knowledge-common.js', '/knowledge-tiles.js', '/styles.css', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
