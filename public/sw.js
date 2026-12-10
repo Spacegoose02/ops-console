@@ -1,7 +1,7 @@
 // App-shell cache so the PWA opens instantly and shows the last data offline.
 // API calls always go to the network first.
-const CACHE = 'ops-shell-v3';
-const SHELL = ['/', '/app.js', '/feed.js', '/calls.js', '/docket.js', '/styles.css', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png'];
+const CACHE = 'ops-shell-v4';
+const SHELL = ['/', '/app.js', '/feed.js', '/calls.js', '/docket.js', '/digest.js', '/styles.css', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -33,4 +33,60 @@ self.addEventListener('fetch', (e) => {
   );
 });
 
-// Stage 4 adds a 'push' listener here for Web Push alerts.
+// Stage 4: Web Push. The server encrypts each alert for this device; the
+// browser decrypts it and hands us { title, body, url, tag, type }.
+self.addEventListener('push', (e) => {
+  let d = {};
+  try {
+    d = e.data ? e.data.json() : {};
+  } catch {
+    d = { title: 'Ops', body: e.data ? e.data.text() : '' };
+  }
+  e.waitUntil(self.registration.showNotification(d.title || 'Ops', {
+    body: d.body || '',
+    tag: d.tag || undefined,
+    renotify: Boolean(d.tag),
+    icon: '/icons/icon-192.png',
+    badge: '/icons/icon-192.png',
+    timestamp: d.ts ? Date.parse(d.ts) : Date.now(),
+    data: { url: d.url || '/' },
+  }));
+});
+
+// Tapping an alert focuses the open app (or opens it) on the right view.
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const target = new URL(e.notification.data?.url || '/', self.location.origin).href;
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const w of wins) {
+      if (new URL(w.url).origin === self.location.origin) {
+        await w.focus();
+        if ('navigate' in w) return w.navigate(target).catch(() => w.postMessage({ type: 'open', url: target }));
+        return w.postMessage({ type: 'open', url: target });
+      }
+    }
+    return self.clients.openWindow(target);
+  })());
+});
+
+// The browser rotated this device's subscription: register the new one.
+self.addEventListener('pushsubscriptionchange', (e) => {
+  e.waitUntil((async () => {
+    const old = e.oldSubscription;
+    const key = old?.options?.applicationServerKey;
+    const sub = e.newSubscription || (key && await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
+    if (!sub) return;
+    await fetch('/api/notify/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ subscription: sub.toJSON() }),
+    });
+    if (old) {
+      await fetch('/api/notify/unsubscribe', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({ endpoint: old.endpoint }),
+      });
+    }
+  })().catch(() => {}));
+});

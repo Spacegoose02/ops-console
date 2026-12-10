@@ -1,6 +1,6 @@
 {
   "name": "ops-console",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "description": "Self-hosted operations console: GitHub repo health, server disks and AI agent activity in one phone-friendly PWA.",
   "type": "module",

@@ -8,6 +8,12 @@ export class Scheduler {
     this.collectors = new Map();
     this.state = {}; // id -> {data, updatedAt, error, running, lastAttempt}
     this.timers = [];
+    this.listeners = [];
+  }
+
+  // fn(id, state) runs after every collector run, successful or not.
+  onUpdate(fn) {
+    this.listeners.push(fn);
   }
 
   register(collector) {
@@ -39,6 +45,13 @@ export class Scheduler {
       this.log.error?.(`[${id}] ${err.message}`);
     } finally {
       s.running = false;
+    }
+    for (const fn of this.listeners) {
+      try {
+        await fn(id, s);
+      } catch (err) {
+        this.log.error?.(`[${id}] listener: ${err.message}`);
+      }
     }
     return s;
   }
