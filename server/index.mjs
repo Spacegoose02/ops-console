@@ -8,6 +8,8 @@ import { createGitHubCollector } from './collectors/github.mjs';
 import { createSystemCollector } from './collectors/system.mjs';
 import { createAgentsCollector } from './agents/index.mjs';
 import { createFeed } from './feed/index.mjs';
+import { createCalls } from './calls/index.mjs';
+import { createDocket } from './docket/index.mjs';
 import { dropPrivileges } from './lib/privileges.mjs';
 
 const config = loadConfig();
@@ -31,17 +33,26 @@ scheduler.register(createSystemCollector(config));
 scheduler.register(createAgentsCollector(config));
 const feed = createFeed(config, store);
 scheduler.register(feed.collector);
-// Stage 3+: register calls/docket and alert collectors here.
+const docket = createDocket(store, config.docket);
+const calls = createCalls({
+  store,
+  docket,
+  feedView: () => feed.view(scheduler.state.feed?.data),
+  feedAck: (ids, done) => feed.ack(ids, done),
+  keepDays: config.calls.keepDays,
+});
+// Stage 4: register alert collectors here.
 await scheduler.restore();
 scheduler.start();
 
-const server = createApp({ config, scheduler, auth, feed });
+const server = createApp({ config, scheduler, auth, feed, calls, docket });
 server.listen(config.port, config.host, () => {
   console.log(`ops-console listening on http://${config.host}:${config.port}`);
   console.log(`  data dir: ${config.dataDir}`);
   console.log(`  github:   ${config.github.token ? 'token set' : 'NO TOKEN (set GITHUB_TOKEN)'}`);
   console.log(`  password: ${auth.enabled ? 'on' : 'off (rely on Cloudflare Access)'}`);
   console.log(`  claude:   ${config.agents.claudeDir || `(CLAUDE_DIR empty, will try ${config.agents.claudeDefaultDir})`}`);
+  console.log(`  bridge:   ${config.bridge.token ? 'on (Claude Code hook can deliver answers)' : 'off (set BRIDGE_TOKEN to answer agents live)'}`);
   console.log(`  gemini:   ${config.agents.geminiDir || `(GEMINI_DIR empty, will try ${config.agents.geminiDefaultDir})`}`);
 });
 
