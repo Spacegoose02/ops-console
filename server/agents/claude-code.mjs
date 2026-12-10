@@ -36,7 +36,7 @@ export function claudeCode(def) {
         }));
     },
     async status() {
-      if (!root) return { state: 'unconfigured', summary: 'Set CLAUDE_DIR to a read-only mount of ~/.claude' };
+      if (!root) return { state: 'unconfigured', summary: 'No folder: mount ~/.claude read-only at /agents/claude, or set CLAUDE_DIR' };
       if (!(await dirExists(root))) return { state: 'offline', summary: `Folder not found: ${root}` };
       const projectsDir = await projectsRoot();
       const files = await scanActivity(projectsDir, { match: (f) => f.endsWith('.jsonl'), maxDepth: 2 });

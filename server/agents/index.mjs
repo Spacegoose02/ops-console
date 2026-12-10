@@ -19,6 +19,15 @@ export const AGENT_TYPES = {
   'openai-compatible': openaiCompatible,
 };
 
+const isDir = (p) => fs.stat(p).then((s) => s.isDirectory(), () => false);
+
+// The env var wins; else the conventional mount point if it exists; else ''.
+export async function resolveAgentDir(explicit, fallback) {
+  if (explicit) return explicit;
+  if (fallback && (await isDir(fallback))) return fallback;
+  return '';
+}
+
 // agents.json in the data folder wins; otherwise build a default list from
 // the CLAUDE_DIR / GEMINI_DIR / OLLAMA_URL env vars.
 export async function loadAgentDefinitions(cfg) {
@@ -30,8 +39,8 @@ export async function loadAgentDefinitions(cfg) {
     if (err.code !== 'ENOENT') console.warn(`[agents] could not read ${cfg.configFile}: ${err.message}`);
   }
   return [
-    { id: 'claude', type: 'claude-code', name: 'Claude Code', dir: cfg.claudeDir },
-    { id: 'gemini', type: 'gemini-cli', name: 'Gemini', dir: cfg.geminiDir },
+    { id: 'claude', type: 'claude-code', name: 'Claude Code', dir: await resolveAgentDir(cfg.claudeDir, cfg.claudeDefaultDir) },
+    { id: 'gemini', type: 'gemini-cli', name: 'Gemini', dir: await resolveAgentDir(cfg.geminiDir, cfg.geminiDefaultDir) },
     ...(cfg.ollamaUrl ? [{ id: 'ollama', type: 'ollama', name: 'Local LLM (Ollama)', url: cfg.ollamaUrl }] : []),
   ];
 }

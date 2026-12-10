@@ -56,8 +56,12 @@ export function loadConfig() {
 
     agents: {
       configFile: env.AGENTS_CONFIG || path.join(dataDir, 'agents.json'),
-      claudeDir: env.CLAUDE_DIR || '',
-      geminiDir: env.GEMINI_DIR || '',
+      claudeDir: (env.CLAUDE_DIR || '').trim(),
+      geminiDir: (env.GEMINI_DIR || '').trim(),
+      // Used when CLAUDE_DIR / GEMINI_DIR are empty but the folder is mounted
+      // at the conventional path (docker-compose and the Unraid template use these).
+      claudeDefaultDir: env.CLAUDE_DEFAULT_DIR ?? '/agents/claude',
+      geminiDefaultDir: env.GEMINI_DEFAULT_DIR ?? '/agents/gemini',
       ollamaUrl: env.OLLAMA_URL || '',
       refreshSeconds: Math.max(15, int(env.AGENTS_REFRESH_SECONDS, 60)),
     },

@@ -41,6 +41,8 @@ server.listen(config.port, config.host, () => {
   console.log(`  data dir: ${config.dataDir}`);
   console.log(`  github:   ${config.github.token ? 'token set' : 'NO TOKEN (set GITHUB_TOKEN)'}`);
   console.log(`  password: ${auth.enabled ? 'on' : 'off (rely on Cloudflare Access)'}`);
+  console.log(`  claude:   ${config.agents.claudeDir || `(CLAUDE_DIR empty, will try ${config.agents.claudeDefaultDir})`}`);
+  console.log(`  gemini:   ${config.agents.geminiDir || `(GEMINI_DIR empty, will try ${config.agents.geminiDefaultDir})`}`);
 });
 
 for (const sig of ['SIGINT', 'SIGTERM']) {
