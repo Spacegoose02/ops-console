@@ -228,6 +228,59 @@ Two ways to set it up:
 
 Push alerts (`container-down`, `backup-failed`, `usage`) go through the stage 4 alert bus when it's installed. Until then they're logged once per problem in the container log. Both collectors also provide `digest()` lines for the daily summary.
 
+## Forgejo sync
+
+If you keep copies of your GitHub repos on a self-hosted Forgejo (or Gitea),
+the **Sync** tab pairs each GitHub repo with its Forgejo twin and shows, per
+branch, whether they point at the same commit or which side is ahead. GitHub
+is the source of truth: each Forgejo copy should be a **pull mirror** that
+fetches from GitHub on a timer. The console never pushes code itself; it asks
+Forgejo's own mirroring to do the work.
+
+What each pair can show:
+
+| Status | Meaning |
+| --- | --- |
+| In sync | Every branch matches. |
+| Forgejo behind | GitHub has newer commits. Normal for a short while after a push. |
+| Forgejo ahead | Someone pushed to Forgejo directly. Push those commits to GitHub. |
+| Diverged | Both sides have commits the other lacks. |
+
+A **plain copy** (a Forgejo repo that isn't a mirror) is flagged too, because
+nothing keeps it up to date.
+
+Actions (only with the direction set to **GitHub → Forgejo**; **Watch only**
+compares and alerts but never changes anything):
+
+- **Sync now** asks a pull mirror to fetch from GitHub immediately. With
+  *Auto-sync* on, this happens by itself when a mirror falls behind (at most
+  once per 15 minutes per repo).
+- **Make it a mirror** turns a plain copy into a mirror. Forgejo can't convert
+  a repo in place, so the copy is renamed to `<name>-pre-mirror-<date>` and
+  archived (nothing is deleted), and a new pull mirror of the GitHub repo takes
+  its name. Issues or PRs you had on the Forgejo copy stay in the archived one.
+- **Mirror to Forgejo** creates a pull mirror for a GitHub repo that has no
+  Forgejo copy yet.
+
+A pair that stays out of sync longer than `SYNC_GRACE_MINUTES` sends a
+"Forgejo out of sync" phone alert (toggle it in the Digest tab). Drift that
+already existed when you first turn this on is recorded, not alerted.
+
+Setup:
+
+1. In Forgejo, **Settings → Applications → Generate new token**, with
+   `read:user` and `write:repository` (`read:repository` is enough for Watch
+   only).
+2. Set `FORGEJO_URL` (e.g. `http://192.168.1.10:3000`) and `FORGEJO_TOKEN` in
+   the Unraid template.
+3. Repos are matched by name. If a Forgejo copy has a different name or owner,
+   add it to `FORGEJO_MAP` as `ghOwner/name=fjOwner/name`.
+
+For private repos, Forgejo needs a GitHub token to clone. The console hands
+Forgejo `FORGEJO_CLONE_TOKEN`, or `GITHUB_TOKEN` when that is empty, when it
+creates a mirror. A read-only token is enough; Forgejo stores it with the
+mirror.
+
 ## Configuration
 
 All settings are environment variables; see `.env.example` for the full list.
@@ -257,6 +310,15 @@ All settings are environment variables; see `.env.example` for the full list.
 | `DIGEST_TIME`, `NOTIFY_TZ` | `08:00`, `$TZ` or `America/New_York` | First-run defaults for the digest; change them later in the Digest tab. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | generated | Only to reuse keys from elsewhere (web-push format). Otherwise kept in `/data/vapid.json`. |
 | `VAPID_SUBJECT` | repo URL | Contact URL or `mailto:` sent to push services. |
+| `FORGEJO_URL`, `FORGEJO_TOKEN` | – | Forgejo or Gitea base URL and token. Empty = Sync tab off. |
+| `SYNC_DIRECTION` | `github-to-forgejo` | Or `off` (watch only). The choice in the Sync tab wins once made. |
+| `SYNC_AUTO` | `true` | Ask a mirror to fetch when it falls behind GitHub. |
+| `SYNC_GRACE_MINUTES` | `60` | How long a pair may be out of sync before it alerts. |
+| `SYNC_REFRESH_SECONDS` / `SYNC_BRANCH_LIMIT` | `300` / `30` | Check interval, and branches compared per pair. |
+| `FORGEJO_MAP` | – | `ghOwner/name=fjOwner/name` pairs when names differ. |
+| `FORGEJO_MIRROR_OWNER` | token's user | User or org that new mirrors are created under. |
+| `FORGEJO_MIRROR_INTERVAL` | `1h0m0s` | How often new mirrors fetch on their own. |
+| `FORGEJO_CLONE_TOKEN` | `GITHUB_TOKEN` | GitHub token Forgejo uses to clone private repos. |
 | `PUID`, `PGID` | `99`, `100` | Owner of files in `/data`. |
 
 ### Agents
