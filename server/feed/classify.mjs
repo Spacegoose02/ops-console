@@ -135,6 +135,21 @@ export function classifySession(events, opts = {}) {
   const lastKey = entries.findLast((x) => x.category === 'key' && x.final) || entries.findLast((x) => x.category === 'key');
   const lastPrompt = entries.findLast((x) => x.category === 'prompt');
   const counts = { 'needs-you': 0, key: 0, routine: 0, command: 0, prompt: 0 };
+
+  // What the session touched, for end-of-session summaries.
+  const files = new Set();
+  for (const e of events) {
+    if (e.type !== 'tool' || !EDIT_TOOLS.has(e.tool)) continue;
+    const i = e.input || {};
+    const f = i.file_path || i.path || i.notebook_path || i.absolute_path || i.filePath;
+    if (f) files.add(String(f));
+  }
+  const digest = {
+    filesChanged: [...files].slice(-40),
+    prs: entries.filter((x) => x.url && x.category === 'key').map((x) => ({ title: x.title, url: x.url })),
+    keyCommands: entries.filter((x) => x.category === 'key' && x.tool && SHELL_TOOLS.has(x.tool)).map((x) => x.title).slice(-10),
+    errors: entries.filter((x) => x.isError).length,
+  };
   for (const x of entries) counts[x.category] += 1;
 
   return {
@@ -144,6 +159,7 @@ export function classifySession(events, opts = {}) {
     summary: lastKey ? { title: lastKey.title, text: lastKey.text, ts: lastKey.ts } : null,
     lastPrompt: lastPrompt ? lastPrompt.title : null,
     counts,
+    digest,
     entries,
   };
 }

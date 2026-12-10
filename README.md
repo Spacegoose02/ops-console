@@ -26,6 +26,14 @@ The **Feed** tab reads recent session transcripts from every agent that supports
 
 Each session card shows your last message and the latest summary. **Timeline** opens the whole session, and you can filter it by category. **Mark done** clears a Needs-you item, and the mark is kept in `/data/feed-acks.json`. The app icon badge shows the count where the platform supports badges.
 
+### Session summaries
+
+Agents narrate every step, so most of a transcript is noise. When a session stops working (it goes idle or is waiting on you), its Feed card switches to one short summary with three parts: **Done**, **Changed** (files, PRs, pushes) and **Needs you**.
+
+Point `SUMMARY_LLM_URL` and `SUMMARY_LLM_MODEL` at a model to have it write these. Ollama (`http://192.168.1.50:11434`, model like `qwen3:8b`) and any OpenAI-compatible server (LM Studio, vLLM, llama.cpp, OpenRouter; give the URL with `/v1`) both work. Summaries are generated in the background, one at a time, newest first, and never hold up the Feed. Each one is cached in `/data/agent-summaries.json` against the transcript's size and modified time, so a session is summarized once per finished stretch of work and again only after it changes. Card tags show **AI summary**, **Summarizing…** while one is on its way, or **Summary** for the built-in fallback. The fallback, used when no model is set or a call fails, is the agent's last end-of-turn message plus the PRs, pushes and files it changed. Failed calls are retried after 10 minutes. On first start only sessions from the last `SUMMARY_BACKFILL_HOURS` are sent to the model. The transcript excerpt is redacted (see below) before it leaves the container.
+
+When push notifications are set up, a finished session with a model summary sends one "work finished" push carrying that summary.
+
 Transcripts are read strictly read-only and tail-bounded. Only the last `FEED_TAIL_KB` (1 MB by default) of each file is read, so multi-GB logs are fine. Parses are cached by file size and time, and common secrets (GitHub, OpenAI, AWS and Google keys, bearer tokens, `password=`) are redacted before anything is sent to the browser. Gemini's project folders are hashes. To name them, add `"projects": { "<hash>": "my-game" }` to the Gemini entry in `agents.json`.
 
 ## Stage 3: Calls & Docket
@@ -154,6 +162,10 @@ All settings are environment variables; see `.env.example` for the full list.
 | `FEED_WINDOW_HOURS` | `48` | How far back the Feed looks. |
 | `FEED_TAIL_KB` | `1024` | Max bytes read from the end of each transcript. |
 | `FEED_MAX_SESSIONS` | `40` | Most recent sessions shown. |
+| `SUMMARY_LLM_URL`, `SUMMARY_LLM_MODEL` | – | Model for end-of-session summaries. Empty = heuristic summaries. With only the model set, `OLLAMA_URL` is used. |
+| `SUMMARY_LLM_API` | `auto` | `ollama` or `openai`. `auto` picks `openai` when the URL ends in `/v1` or a key is set. |
+| `SUMMARY_LLM_KEY` | – | Bearer key for OpenAI-compatible servers that need one. |
+| `SUMMARY_TIMEOUT_SECONDS` / `SUMMARY_BACKFILL_HOURS` | `120` / `24` | Per-call timeout, and how far back to summarize on first start. |
 | `BRIDGE_TOKEN` | – | Turns on `/api/bridge/*` for the Claude Code hook. Empty = Calls is triage only. |
 | `CALLS_KEEP_DAYS` / `DOCKET_KEEP_DAYS` | `14` / `30` | How long decided calls and finished Docket items are kept. |
 | `PUID`, `PGID` | `99`, `100` | Owner of files in `/data`. |
