@@ -31,6 +31,28 @@ export function repoPages(files = []) {
   return pages.sort((a, b) => order[a.section] - order[b.section] || a.path.localeCompare(b.path));
 }
 
+// A Racky notebook's pages, in the notebook's own order (sub-pages after their
+// parent). A note called Home, Index or README is the wiki's home page.
+export function notebookPages(files = []) {
+  const kids = new Map();
+  for (const f of files) {
+    const k = f.parentId && files.some((x) => x.id === f.parentId) ? f.parentId : null;
+    if (!kids.has(k)) kids.set(k, []);
+    kids.get(k).push(f);
+  }
+  const order = (a, b) => (a.position ?? Infinity) - (b.position ?? Infinity) || String(a.title).localeCompare(String(b.title));
+  const out = [];
+  const walk = (parent, depth) => {
+    for (const f of (kids.get(parent) || []).sort(order)) {
+      const home = depth === 0 && /^(home|index|readme)$/i.test(String(f.title).trim());
+      out.push({ id: `repo:${f.path}`, path: f.path, section: home ? 'home' : 'notebook', title: f.title, depth, noteId: f.id, updatedAt: f.updatedAt });
+      if (depth < 8) walk(f.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  return out.sort((a, b) => (a.section === 'home' ? 0 : 1) - (b.section === 'home' ? 0 : 1));
+}
+
 export function titleFor(p) {
   const base = path.posix.basename(p).replace(/\.(md|markdown|mdx)$/i, '');
   if (/^readme$/i.test(base)) {
@@ -158,6 +180,7 @@ export function createWiki(config, store, { docs, getRepos = () => [], exec = ex
 
   function pagesFor(full) {
     const r = docs.repoFiles(full);
+    if (r?.source === 'racky') return notebookPages(r.files);
     const fromRepo = r ? repoPages(r.files) : [];
     const fromWiki = wikiPages(full).map((p) => ({ id: `wiki:${p.file}`, path: p.file, section: 'wiki', title: p.title, updatedAt: p.mtime }));
     return [...fromRepo, ...fromWiki];
@@ -182,8 +205,11 @@ export function createWiki(config, store, { docs, getRepos = () => [], exec = ex
     const repos = [...names]
       .map((full) => {
         const pages = pagesFor(full);
+        const src = docs.repoFiles(full);
         return {
           fullName: full,
+          source: src?.source || 'github',
+          title: src?.source === 'racky' ? src.title : null,
           pages: pages.length,
           docs: pages.filter((p) => p.section !== 'wiki').length,
           wiki: pages.filter((p) => p.section === 'wiki').length,
@@ -198,7 +224,9 @@ export function createWiki(config, store, { docs, getRepos = () => [], exec = ex
   function repo(full) {
     const pages = pagesFor(full);
     if (!pages.length) return null;
-    return { fullName: full, pages, wikiUrl: wikiPages(full).length ? `${webBase()}/${full}/wiki` : null };
+    const src = docs.repoFiles(full);
+    if (src?.source === 'racky') return { fullName: full, source: 'racky', title: src.title, url: src.url || null, pages, wikiUrl: null };
+    return { fullName: full, source: 'github', pages, wikiUrl: wikiPages(full).length ? `${webBase()}/${full}/wiki` : null };
   }
 
   async function page(full, id) {
@@ -206,7 +234,7 @@ export function createWiki(config, store, { docs, getRepos = () => [], exec = ex
     if (typeof id !== 'string') return null;
     if (id.startsWith('repo:')) {
       const doc = await docs.markdown(full, id.slice(5));
-      return doc ? { ...doc, id, title: titleFor(doc.path), source: 'repo' } : null;
+      return doc ? { ...doc, id, title: doc.title || titleFor(doc.path), source: doc.source || 'repo' } : null;
     }
     if (id.startsWith('wiki:')) {
       const file = id.slice(5);

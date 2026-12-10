@@ -181,6 +181,15 @@ export function loadConfig() {
       // Folder names skipped anywhere in a path.
       skip: env.DOCS_SKIP ? list(env.DOCS_SKIP).map((s) => (s.endsWith('/') ? s : `${s}/`)) : undefined,
     },
+    // Racky notebooks as a read-only docs source (Docs, Wiki and search).
+    // A `read` API token is enough: only GET requests are made.
+    racky: {
+      url: (env.RACKY_URL || '').trim().replace(/\/+$/, ''),
+      token: (env.RACKY_TOKEN || '').trim(),
+      publicUrl: (env.RACKY_PUBLIC_URL || '').trim().replace(/\/+$/, ''), // links to notes, when the browser uses another address
+      notebooks: list(env.RACKY_NOTEBOOKS), // slugs or ids; empty = every notebook the token can read
+      refreshSeconds: Math.max(60, int(env.RACKY_REFRESH_SECONDS, 600)),
+    },
     wiki: {
       enabled: bool(env.WIKI_GIT, true), // shallow-clone GitHub wikis with git
       refreshHours: Math.max(1, int(env.WIKI_REFRESH_HOURS, 6)),
