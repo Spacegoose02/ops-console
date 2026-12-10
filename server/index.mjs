@@ -18,6 +18,9 @@ import { createWatch } from './notify/watch.mjs';
 import { createDigest } from './notify/digest.mjs';
 import { createUsage } from './usage/index.mjs';
 import { createHealth, resolveDockerHost } from './health/index.mjs';
+import { createInbox } from './inbox/index.mjs';
+import { createHandoffs } from './handoffs/index.mjs';
+import { createLayout } from './lib/layout.mjs';
 import fs from 'node:fs/promises';
 
 const config = loadConfig();
@@ -68,6 +71,25 @@ const usage = createUsage(config, store);
 scheduler.register(usage.collector);
 const health = createHealth(config, store);
 scheduler.register(health.collector);
+// Handoffs: a dated log of every finished session's summary and every
+// Agent Inbox result. It reads the Feed, so it runs as its own collector.
+const handoffs = createHandoffs({ store, keepDays: config.handoffs.keepDays, timezone: () => notifier.settings.timezone });
+const inbox = createInbox({
+  store,
+  keepDays: config.inbox.keepDays,
+  onDone: async (t) => {
+    await handoffs.recordTask(t);
+    await notify('agent-done', { title: `${t.agentName} finished a task`, body: `${t.title}${t.result ? `\n${t.result.slice(0, 300)}` : ''}`, url: '/#inbox', key: `task:${t.id}` });
+  },
+});
+scheduler.register({
+  id: 'handoffs',
+  intervalSeconds: 60,
+  async run() {
+    await handoffs.ingest(feed.view(scheduler.state.feed?.data));
+    return handoffs.summary();
+  },
+});
 await scheduler.restore();
 scheduler.start();
 
@@ -79,10 +101,13 @@ calls.onNew(() => watch.onNewCall());
 const digest = createDigest({ store, scheduler, calls, docket, feed, notifier, notify, config });
 notifier.onTick((t) => watch.checkHung(t));
 notifier.onTick((t) => digest.maybeRun(t));
+// The Watchers bar shows the alert check as alive while this keeps ticking.
+const alertsTick = { at: new Date().toISOString() };
+notifier.onTick(() => { alertsTick.at = new Date().toISOString(); });
 await watch.prime();
 notifier.start();
 
-const server = createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest });
+const server = createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, inbox, handoffs, alertsTick, layout: createLayout(store) });
 server.listen(config.port, config.host, () => {
   console.log(`ops-console listening on http://${config.host}:${config.port}`);
   console.log(`  data dir: ${config.dataDir}`);
