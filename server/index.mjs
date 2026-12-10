@@ -23,6 +23,9 @@ import { createHandoffs } from './handoffs/index.mjs';
 import { createLayout } from './lib/layout.mjs';
 import { createKnowledge } from './knowledge/index.mjs';
 import fs from 'node:fs/promises';
+import { createInsights } from './insights/index.mjs';
+import { githubForge } from './insights/forge-github.mjs';
+import { createLocal } from './insights/local.mjs';
 import { createForgejoSource } from './sources/forgejo.mjs';
 import { createSync } from './sync/index.mjs';
 
@@ -48,7 +51,8 @@ if (!secret) {
 const auth = createAuth({ password: config.password, secret, sessionDays: config.sessionDays });
 
 const scheduler = new Scheduler(store);
-scheduler.register(createGitHubCollector(config));
+const github = createGitHubCollector(config);
+scheduler.register(github);
 scheduler.register(createSystemCollector(config));
 scheduler.register(createAgentsCollector(config));
 // Summaries send their own "work finished" push once the model is done.
@@ -74,6 +78,17 @@ const usage = createUsage(config, store);
 scheduler.register(usage.collector);
 const health = createHealth(config, store);
 scheduler.register(health.collector);
+// Per-repo insights reuse the GitHub collector's repo list and client (one
+// rate limit). Forgejo or another forge adds its adapter to `forges`.
+const repoList = () => scheduler.state.github?.data?.repos || null;
+const insights = createInsights(config, store, {
+  forges: { github: githubForge(github.client) },
+  getRepos: repoList,
+  getSessions: () => feed.view(scheduler.state.feed?.data)?.sessions || [],
+});
+scheduler.register(insights.collector);
+const local = createLocal(config, store, { getRepos: repoList });
+scheduler.register(local.collector);
 // Handoffs: a dated log of every finished session's summary and every
 // Agent Inbox result. It reads the Feed, so it runs as its own collector.
 const handoffs = createHandoffs({ store, keepDays: config.handoffs.keepDays, timezone: () => notifier.settings.timezone });
@@ -131,7 +146,7 @@ notifier.onTick(() => { alertsTick.at = new Date().toISOString(); });
 await watch.prime();
 notifier.start();
 
-const server = createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, inbox, handoffs, alertsTick, layout: createLayout(store), sync, knowledge });
+const server = createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, inbox, handoffs, alertsTick, layout: createLayout(store), sync, insights, local, knowledge });
 // The docs index needs the repo list; on a first boot that arrives after the
 // first docs run, so run it again once the GitHub collector has had a go.
 setTimeout(() => { scheduler.run('docs').then(() => scheduler.run('wiki')); }, 90_000).unref();
@@ -147,6 +162,7 @@ server.listen(config.port, config.host, () => {
   console.log(`  alerts:   web push on, digest ${notifier.settings.digest.enabled ? `at ${notifier.settings.digest.time}` : 'off'} (${notifier.settings.timezone})`);
   console.log(`  docker:   ${dockerHost || 'off (mount /var/run/docker.sock read-only or set DOCKER_HOST)'}`);
   console.log(`  backups:  ${config.health.backups.map((b) => b.label).join(', ') || 'none (set BACKUP_PATHS)'}`);
+  console.log(`  code:     ${config.local.dir || 'off'} (local clones, read-only)`);
   console.log(`  docs:     ${config.github.token ? `every ${config.docs.refreshSeconds}s, wikis ${config.wiki.enabled ? 'via git' : 'off'}` : 'off (needs GITHUB_TOKEN)'}`);
   console.log(`  summary:  ${summarizer.enabled ? `${config.summary.model} via ${config.summary.url}` : 'heuristic (set SUMMARY_LLM_URL and SUMMARY_LLM_MODEL for model summaries)'}`);
 });

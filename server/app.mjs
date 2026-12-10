@@ -28,7 +28,7 @@ const TYPES = {
 // the manifest/icons so iOS can install the PWA from the login screen).
 const PUBLIC_PATHS = new Set(['/login', '/login.js', '/api/health', '/styles.css', '/manifest.webmanifest', '/favicon.svg']);
 
-export function createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, inbox, handoffs, alertsTick, layout, sync, knowledge }) {
+export function createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, inbox, handoffs, alertsTick, layout, sync, insights, local, knowledge }) {
   const refreshCooldownMs = 30_000;
   let lastManualRefresh = 0;
   let bridgeSeenAt = null;
@@ -272,8 +272,11 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
       }
       lastManualRefresh = now;
       const only = url.searchParams.get('collector');
-      const ids = only ? [only] : [...scheduler.collectors.keys()];
-      await Promise.all(ids.map((id) => scheduler.run(id)));
+      // Slow collectors (disk walks, per-repo insights) run in the background.
+      const SLOW = new Set(['local', 'insights']);
+      const ids = only ? [only] : [...scheduler.collectors.keys()].filter((id) => id !== 'local');
+      ids.filter((id) => SLOW.has(id)).forEach((id) => scheduler.run(id));
+      await Promise.all(ids.filter((id) => !SLOW.has(id)).map((id) => scheduler.run(id)));
       return send(res, 200, { ok: true });
     }
 
@@ -353,6 +356,27 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
         return send(res, 200, await digest.run({ push: body.push === true }));
       }
     }
+
+    if (p === '/api/insights' && req.method === 'GET' && insights) {
+      const st = scheduler.state.insights || {};
+      const repo = url.searchParams.get('repo');
+      if (!repo) return send(res, 200, { ...(scheduler.snapshot().insights || {}) });
+      const d = insights.detail(st.data, repo);
+      return d ? send(res, 200, { ...d, updatedAt: st.updatedAt }) : send(res, 404, { error: 'no insights for that repo yet' });
+    }
+    if (p === '/api/local' && req.method === 'GET' && local) {
+      const st = scheduler.state.local || {};
+      return send(res, 200, { ...(st.data || {}), updatedAt: st.updatedAt, running: st.running, error: st.error });
+    }
+    if (p === '/api/local/recalc' && req.method === 'POST' && local) {
+      await readJson(req);
+      const st = scheduler.state.local;
+      if (st?.running) return send(res, 202, { ok: true, running: true });
+      local.recalc();
+      scheduler.run('local'); // can take minutes on a big share; the page polls
+      return send(res, 202, { ok: true, running: true });
+    }
+
     // Agent Inboxes
     if (inbox && p === '/api/inbox') {
       if (req.method === 'GET') {
