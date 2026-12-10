@@ -264,3 +264,8 @@ body.privacy .pii { filter: blur(6px); }
 .sum-row li { margin: 1px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sum-row.clamp ul { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .sum-row.needs .k { color: var(--bad, #e06c6c); font-weight: 700; }
+
+/* Sync */
+.badge.warn { background: var(--warn); color: #111; }
+#sync-stats { margin: 10px 0; }
+#view-sync .card-actions:empty { display: none; }
