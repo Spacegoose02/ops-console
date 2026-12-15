@@ -267,6 +267,9 @@
           <label class="check times"><input type="checkbox" name="digest.enabled"> Build a digest every day at <input type="time" name="digest.time" required></label>
           <label class="field">Time zone <input name="timezone" list="tz-list" maxlength="60" required></label>
           <datalist id="tz-list"></datalist>
+          <h4>Muted repos</h4>
+          <p class="muted">No alerts for these repos. Their calls still show in the console. Mute or unmute a repo from its page.</p>
+          <div class="chips" id="muted-repos"></div>
           <h4>Privacy</h4>
           <label class="check"><input type="checkbox" name="hideDetails"> <span>Hide details on the lock screen (only the alert type shows)</span></label>
         </form>

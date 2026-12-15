@@ -2,7 +2,7 @@
 // "Live" calls come from the Claude Code hook and are delivered straight back
 // into the session. The rest come from the Feed (read-only transcripts): your
 // answer is saved and copied so you can paste it where the agent runs.
-import { repoLink } from './repo-ui.js';
+import { repoLink, isStale, olderGroup } from './repo-ui.js';
 const $ = (sel) => document.querySelector(sel);
 const POLL_MS = 5_000;
 
@@ -58,6 +58,9 @@ async function resolve(id, body) {
   return out;
 }
 
+// A live call has an agent holding for it, so it never goes stale.
+const stale = (c) => !c.live && isStale(c.createdAt);
+
 const KIND = { question: 'Question', plan: 'Plan', permission: 'Permission' };
 
 function callCard(c) {
@@ -67,7 +70,7 @@ function callCard(c) {
     <button class="btn opt ${o.behavior === 'deny' ? '' : 'primary'}" data-call="${esc(c.id)}" data-option="${esc(o.key)}" title="${esc(o.answer)}">${esc(o.label)}</button>`).join('');
   const replyOpen = openReply.has(c.id);
   return `
-    <div class="card call ${c.live ? 'live' : 'attention'}">
+    <div class="card call ${c.live ? 'live' : 'attention'}${stale(c) ? ' stale' : ''}">
       <div class="card-head">
         <h3><span class="agent">${esc(c.agentName)}</span> · ${repoLink(c.project)}</h3>
         <span class="badges">
@@ -116,7 +119,10 @@ function render() {
       <div class="card-actions"><button class="btn primary" data-copy>${copyBox.copied ? 'Copied ✓' : 'Copy'}</button></div>
     </div>` : '';
 
-  $('#calls').innerHTML = copy + (data.open.map(callCard).join('') || (copy ? '' : '<div class="empty">No open calls. Nothing is waiting on you.</div>'));
+  const fresh = data.open.filter((c) => !stale(c));
+  const older = data.open.filter(stale);
+  $('#calls').innerHTML = copy + (fresh.map(callCard).join('') || (copy ? '' : `<div class="empty">${older.length ? 'Nothing new is waiting on you.' : 'No open calls. Nothing is waiting on you.'}</div>`))
+    + olderGroup(older.map(callCard).join(''), older.length, { button: 'Dismiss all older', attr: `data-dismiss-all="${older.map((c) => encodeURIComponent(c.id)).join(' ')}"` });
 
   $('#calls-recent').innerHTML = data.recent.map((c) => `
     <div class="item">
@@ -171,6 +177,15 @@ $('#view-calls').addEventListener('click', async (e) => {
   }
   const defer = t.closest('[data-defer]');
   if (defer) return act(defer, defer.dataset.defer, { action: 'defer', text: drafts[defer.dataset.defer] || '' }, card);
+  const dall = t.closest('[data-dismiss-all]');
+  if (dall) {
+    e.preventDefault();
+    dall.disabled = true;
+    for (const id of dall.dataset.dismissAll.split(' ').filter(Boolean)) {
+      await resolve(decodeURIComponent(id), { action: 'dismiss' }).catch(() => {});
+    }
+    return load();
+  }
   const dismiss = t.closest('[data-dismiss]');
   if (dismiss) return act(dismiss, dismiss.dataset.dismiss, { action: 'dismiss' }, card);
   const sess = t.closest('[data-session]');

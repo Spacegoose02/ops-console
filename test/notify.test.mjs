@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { encryptPayload, vapidHeader, generateVapidKeys, vapidKeyObject } from '../server/notify/webpush.mjs';
 import { createNotifier, inQuietHours, localClock, sanitizeSettings, defaultSettings } from '../server/notify/index.mjs';
-import { createWatch, finishedSessions, ciTurnedRed, diskLevel } from '../server/notify/watch.mjs';
+import { createWatch, finishedSessions, ciTurnedRed, diskLevel, callActions } from '../server/notify/watch.mjs';
 import { buildDigest, createDigest, pushText } from '../server/notify/digest.mjs';
 import { Store } from '../server/lib/store.mjs';
 import { Scheduler } from '../server/lib/scheduler.mjs';
@@ -343,4 +343,30 @@ test('a live bridge call fires onNew right away', async () => {
   assert.equal(seen.length, 1);
   assert.equal(seen[0].project, 'app');
   assert.equal(seen[0].live, true);
+});
+
+test('notifier: muted repos and answer buttons on live calls', async () => {
+  const store = await tmpStore();
+  const dev = fakeDevice();
+  const fetchImpl = fakeFetch(() => 201);
+  const n = createNotifier({ store, fetchImpl, log: {} });
+  await n.ready;
+  await n.subscribe({ subscription: dev.sub, label: 'phone' });
+
+  const s = await n.updateSettings({ muted: ['C:\\Code\\Racky', 'Spacegoose02/racky', 'my-game.git', 42] });
+  assert.deepEqual(s.muted, ['racky', 'my-game'], 'stored as repo keys, deduped, junk dropped');
+  assert.equal((await n.notify('ci-failing', { title: 'x', key: 'r1', repo: 'Racky' })).reason, 'muted');
+  assert.equal((await n.notify('ci-failing', { title: 'x', key: 'r2', repo: 'other' })).sent, 1);
+  assert.equal((await n.notify('ci-failing', { title: 'x', key: 'r3' })).sent, 1, 'alerts with no repo are never muted');
+  assert.equal((await n.view('')).log.find((l) => l.status === 'muted')?.type, 'ci-failing');
+
+  await n.notify('needs-you', { title: 'Waiting', key: 'c1', call: 'call-1', actions: [{ action: 'opt:allow', title: 'Allow' }, { action: 'opt:deny', title: 'Deny' }, { action: 'x', title: 'Third' }] });
+  const msg = JSON.parse(decrypt(fetchImpl.calls.at(-1).body, dev.ua, dev.auth));
+  assert.equal(msg.call, 'call-1');
+  assert.deepEqual(msg.actions.map((a) => a.action), ['opt:allow', 'opt:deny']);
+
+  const opts = [{ key: 'allow', label: 'Allow' }, { key: 'deny', label: 'Deny' }];
+  assert.deepEqual(callActions({ id: 'a', live: true, options: opts }).actions.map((a) => a.action), ['opt:allow', 'opt:deny']);
+  assert.deepEqual(callActions({ id: 'a', live: false, options: opts }), {}, 'triage calls need the app');
+  assert.deepEqual(callActions({ id: 'a', live: true, options: [...opts, { key: 'c', label: 'C' }] }), {}, 'three choices need the app');
 });

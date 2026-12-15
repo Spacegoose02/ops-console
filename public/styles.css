@@ -630,3 +630,27 @@ dialog.palette { width: min(560px, 94vw); margin: 10vh auto auto; padding: 10px;
 .palette-results .kind { flex: none; width: 52px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .palette-hint { margin-top: 8px; }
 @media (max-width: 600px) { .palette-hint { display: none; } dialog.palette { margin-top: 8px; } }
+.mute-btn { background: none; font: inherit; font-size: 12px; cursor: pointer; }
+.muted-chip { display: inline-flex; align-items: center; gap: 4px; }
+.muted-chip a { color: var(--text); text-decoration: none; }
+.muted-chip .icon-btn { font-size: 13px; padding: 0 2px; }
+
+/* Stale waiting items fold into "Older". */
+.older-group { grid-column: 1 / -1; border: 1px dashed var(--line); border-radius: 10px; padding: 8px 10px; }
+.older-group > summary { display: flex; gap: 10px; align-items: center; cursor: pointer; list-style: none; font-weight: 600; color: var(--muted); }
+.older-group > summary::-webkit-details-marker { display: none; }
+.older-group > summary::before { content: '▸'; }
+.older-group[open] > summary::before { content: '▾'; }
+.older-group > summary .btn { margin-left: auto; }
+.older-group[open] > .grid { margin-top: 10px; }
+.card.stale { opacity: .75; border-color: var(--line); }
+
+/* Pull to refresh */
+.ptr { position: fixed; top: calc(env(safe-area-inset-top) + 56px); left: 50%; z-index: 7; transform: translate(-50%, 0); width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--card); border: 1px solid var(--line); color: var(--muted); font-size: 18px; opacity: 0; pointer-events: none; transition: opacity .15s; }
+.ptr.show, .ptr.spinning { opacity: 1; }
+.ptr.ready { color: var(--accent); border-color: var(--accent); }
+.ptr.spinning { color: var(--accent); animation: ptr-spin 1s linear infinite; }
+@keyframes ptr-spin { from { transform: translate(-50%, 40px) rotate(0); } to { transform: translate(-50%, 40px) rotate(360deg); } }
+@media (max-width: 600px) { html { overscroll-behavior-y: contain; } }
+.older-group > summary > span:first-child { white-space: nowrap; }
+@media (max-width: 600px) { .older-group > summary .muted { display: none; } }

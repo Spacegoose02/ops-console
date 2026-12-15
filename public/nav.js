@@ -44,3 +44,41 @@ sheet.addEventListener('click', (e) => {
 });
 window.addEventListener('hashchange', () => { if (sheet.open) sheet.close(); });
 window.addEventListener('ops:state', (e) => { $('#more-logout').hidden = !e.detail.authEnabled; });
+
+// Pull to refresh on touch screens: drag down from the top of the page.
+// It presses Refresh (new data from every collector) and re-opens the current
+// view so its own module reloads too.
+const ptr = document.createElement('div');
+ptr.className = 'ptr';
+ptr.setAttribute('aria-hidden', 'true');
+ptr.textContent = '↻';
+document.body.append(ptr);
+const PULL = 70;
+let startY = null;
+let pulled = 0;
+document.addEventListener('touchstart', (e) => {
+  if (window.scrollY > 0 || e.touches.length !== 1 || document.querySelector('dialog[open]')) { startY = null; return; }
+  startY = e.touches[0].clientY;
+  pulled = 0;
+}, { passive: true });
+document.addEventListener('touchmove', (e) => {
+  if (startY == null) return;
+  pulled = Math.max(0, e.touches[0].clientY - startY);
+  if (window.scrollY > 0) { pulled = 0; startY = null; }
+  const d = Math.min(pulled, PULL * 1.5);
+  ptr.style.transform = `translate(-50%, ${d * 0.8}px) rotate(${d * 4}deg)`;
+  ptr.classList.toggle('show', d > 10);
+  ptr.classList.toggle('ready', pulled >= PULL);
+}, { passive: true });
+document.addEventListener('touchend', () => {
+  if (startY == null) return;
+  startY = null;
+  const go = pulled >= PULL;
+  ptr.classList.remove('show', 'ready');
+  ptr.style.transform = '';
+  if (!go) return;
+  ptr.classList.add('spinning');
+  $('#refresh').click();
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+  setTimeout(() => ptr.classList.remove('spinning'), 1200);
+});

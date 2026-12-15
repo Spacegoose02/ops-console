@@ -214,6 +214,7 @@ function renderAlerts() {
   set('digest.time', s.digest.time);
   set('timezone', s.timezone);
   set('hideDetails', s.hideDetails);
+  $('#muted-repos').innerHTML = (s.muted || []).map((k) => `<span class="chip muted-chip"><a href="#repo/${encodeURIComponent(k)}" class="pii">${esc(k)}</a><button type="button" class="icon-btn" data-unmute="${esc(k)}" title="Unmute" aria-label="Unmute ${esc(k)}">×</button></span>`).join('') || '<span class="muted">None</span>';
   $('#digest-title').textContent = s.digest.enabled ? `Morning digest · ${s.digest.time}` : 'Digest';
 
   $('#alerts-log-meta').textContent = info.log.length ? `last ${info.log.length}` : '';
@@ -301,6 +302,16 @@ $('#alerts-form').addEventListener('change', async (e) => {
   }
 });
 $('#alerts-form').addEventListener('submit', (e) => e.preventDefault());
+$('#muted-repos').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-unmute]');
+  if (!b) return;
+  try {
+    const out = await api('POST', '/api/notify/settings', { muted: (info.settings.muted || []).filter((k) => k !== b.dataset.unmute) });
+    info.settings = out.settings;
+    alertsNote('Saved');
+    renderAlerts();
+  } catch (err) { alertsNote(err.message); }
+});
 
 try {
   $('#tz-list').innerHTML = Intl.supportedValuesOf('timeZone').map((z) => `<option value="${esc(z)}">`).join('');

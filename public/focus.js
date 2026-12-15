@@ -11,6 +11,7 @@ let data = null;
 let repos = [];
 let current = '';
 let timer = null;
+let muted = null; // repo keys with alerts off; null until loaded or when alerts are off
 
 const want = () => {
   const m = location.hash.match(/^#repo\/([^?]*)/);
@@ -28,10 +29,12 @@ async function load() {
   const repo = want();
   if (repo == null) return;
   try {
-    const [d, list] = await Promise.all([
+    const [d, list, alerts] = await Promise.all([
       repo ? getJson(`/api/focus?repo=${encodeURIComponent(repo)}`) : null,
       repos.length ? { repos } : getJson('/api/focus'),
+      muted ? null : fetch('/api/notify', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ]);
+    if (alerts?.settings) muted = alerts.settings.muted || [];
     repos = list?.repos || repos;
     if (repo !== want()) return; // moved on while loading
     data = d;
@@ -110,6 +113,7 @@ function render() {
         ${g ? ext(g.url, '<span class="pill">GitHub ↗</span>') : ''}
         ${ciText ? (g.ci?.url ? `<a class="pill ${ciCls}" href="${esc(g.ci.url)}" target="_blank" rel="noopener">${ciText}</a>` : pill([ciCls, ciText])) : ''}
         ${c.working ? pill(['ok', `${c.working} working`]) : ''}
+        ${muted ? `<button class="pill mute-btn ${muted.includes(d.key) ? 'warn' : ''}" data-mute="${esc(d.key)}" title="Phone alerts for this repo">${muted.includes(d.key) ? '🔕 Alerts muted' : '🔔 Alerts on'}</button>` : ''}
       </h2>
       ${others.length ? `<div class="muted focus-aka pii">Also seen as ${others.map(esc).join(', ')}</div>` : ''}
       ${g?.description ? `<div class="muted focus-aka pii">${esc(g.description)}</div>` : ''}
@@ -192,6 +196,19 @@ document.addEventListener('click', (e) => {
   if (!el) return;
   if (el.matches('details') && !el.open) el.open = true; // the toggle handler forgets the fold
   el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('#view-repo [data-mute]');
+  if (!b || !muted) return;
+  const key = b.dataset.mute;
+  const next = muted.includes(key) ? muted.filter((k) => k !== key) : [...muted, key];
+  b.disabled = true;
+  try {
+    const res = await fetch('/api/notify/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ muted: next }) });
+    if (res.ok) muted = (await res.json()).settings.muted || next;
+  } finally {
+    render();
+  }
 });
 document.addEventListener('toggle', (e) => {
   const key = e.target.dataset?.fold;

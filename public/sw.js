@@ -1,6 +1,6 @@
 // App-shell cache so the PWA opens instantly and shows the last data offline.
 // API calls always go to the network first.
-const CACHE = 'ops-shell-v14';
+const CACHE = 'ops-shell-v15';
 const SHELL = ['/', '/app.js', '/feed.js', '/focus.js', '/repo-ui.js', '/calls.js', '/queue.js', '/nav.js', '/palette.js', '/docket.js', '/digest.js', '/sync.js', '/projects.js', '/tiles.js', '/watchers.js', '/inbox.js', '/handoffs.js', '/usage.js', '/health.js', '/decisions.js', '/docs.js', '/wiki.js', '/markdown.js', '/knowledge-common.js', '/knowledge-tiles.js', '/styles.css', '/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
@@ -49,13 +49,21 @@ self.addEventListener('push', (e) => {
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',
     timestamp: d.ts ? Date.parse(d.ts) : Date.now(),
-    data: { url: d.url || '/' },
+    data: { url: d.url || '/', call: d.call || null },
+    // Live calls with one or two choices get answer buttons (Android, desktop;
+    // iOS doesn't show notification buttons).
+    actions: Array.isArray(d.actions) ? d.actions.slice(0, 2) : [],
   }));
 });
 
 // Tapping an alert focuses the open app (or opens it) on the right view.
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
+  const call = e.notification.data?.call;
+  if (call && e.action?.startsWith('opt:')) {
+    e.waitUntil(answerFromNotification(call, e.action.slice(4), e.notification));
+    return;
+  }
   const target = new URL(e.notification.data?.url || '/', self.location.origin).href;
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
@@ -69,6 +77,33 @@ self.addEventListener('notificationclick', (e) => {
     return self.clients.openWindow(target);
   })());
 });
+
+// An answer button on a call alert: send it without opening the app. If that
+// fails (signed out, already answered), say so and offer the app instead.
+async function answerFromNotification(call, option, n) {
+  let ok = false;
+  let why = '';
+  try {
+    const res = await fetch(`/api/calls/${encodeURIComponent(call)}`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'answer', option }),
+    });
+    ok = res.ok;
+    if (!ok) why = (await res.json().catch(() => ({}))).error || `HTTP ${res.status}`;
+  } catch (err) {
+    why = err.message;
+  }
+  const label = (n.actions || []).find((a) => a.action === `opt:${option}`)?.title || option;
+  await self.registration.showNotification(ok ? `Sent: ${label}` : 'Answer not sent', {
+    body: ok ? n.title : `${why}. Tap to answer in the console.`,
+    tag: `answered:${call}`,
+    icon: '/icons/icon-192.png',
+    badge: '/icons/icon-192.png',
+    data: { url: '/#calls' },
+  });
+}
 
 // The browser rotated this device's subscription: register the new one.
 self.addEventListener('pushsubscriptionchange', (e) => {

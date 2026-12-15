@@ -18,6 +18,17 @@ const FAIL_RUNS = 3;
 
 // ---- pure detectors (exported for tests) ----------------------------------
 
+/**
+ * Notification buttons for a live call with one or two choices (Allow / Deny,
+ * Approve / Reject, Yes / No, A / B). Triage calls get none: their answer has
+ * to be pasted by hand, so it needs the app anyway.
+ */
+export function callActions(c) {
+  const opts = c.options || [];
+  if (!c.live || !opts.length || opts.length > 2) return {};
+  return { call: c.id, actions: opts.map((o) => ({ action: `opt:${o.key}`, title: o.label })) };
+}
+
 export function newCalls(seen, open) {
   return open.filter((c) => !seen[c.id]);
 }
@@ -71,6 +82,8 @@ export function createWatch({ store, scheduler, calls, feed, notify, config = {}
         // One alert per session per question burst (the hook and the Feed
         // can both report the same question).
         key: c.sessionId || c.id,
+        repo: c.project || '',
+        ...callActions(c),
       });
     }
     // Forget ids that are no longer open (keeps the file small).
@@ -91,6 +104,7 @@ export function createWatch({ store, scheduler, calls, feed, notify, config = {}
         body: clip(oneLine(body), 300),
         url: '/#feed',
         key: `agent-done:${s.key}:${s.lastActivity}`,
+        repo: s.project || '',
       });
     }
     st.sessions = Object.fromEntries(v.sessions.map((s) => [s.key, s.status]));
@@ -105,6 +119,7 @@ export function createWatch({ store, scheduler, calls, feed, notify, config = {}
         body: `${r.ci.name || 'Workflow'} on ${r.defaultBranch}${r.commits?.[0] ? ` · ${clip(r.commits[0].message, 120)}` : ''}`,
         url: '/#dashboard',
         key: `${r.fullName}:${r.ci.url || ''}`,
+        repo: r.name,
       });
     }
     for (const r of data.repos) if (r.ci?.state) st.ci[r.fullName] = r.ci.state;
