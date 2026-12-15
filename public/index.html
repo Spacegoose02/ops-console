@@ -20,6 +20,7 @@
       <span class="logo">OS</span>
       <h1 id="title">Operations Console</h1>
       <button id="privacy" class="icon-btn" title="Privacy mode" aria-pressed="false">◉</button>
+      <button id="search-btn" class="icon-btn search-btn" title="Search and jump (Ctrl+K or /)" aria-label="Search and jump">⌕</button>
     </div>
     <nav class="tabs" aria-label="Views">
       <a href="#dashboard" data-view="dashboard" class="tab">Dashboard</a>
@@ -98,6 +99,7 @@
           <option value="name">Name</option>
         </select>
         <label class="check"><input type="checkbox" id="hide-forks"> Hide forks</label>
+        <div class="chipset" id="repo-scope" role="group" aria-label="Show"></div>
       </div>
       <div class="grid three" id="repos"></div>
     </section>
@@ -365,6 +367,12 @@
     </div>
   </dialog>
 
+  <dialog id="palette" class="palette" aria-label="Search and jump">
+    <input id="palette-q" type="search" placeholder="Jump to a view or repo, or search everything…" autocomplete="off" maxlength="300">
+    <ul id="palette-results" class="palette-results"></ul>
+    <div class="muted palette-hint">↑ ↓ to move · Enter to open · Esc to close</div>
+  </dialog>
+
   <dialog id="chat-dialog" class="wide">
     <div class="dialog-head">
       <div id="chat-head"></div>
@@ -412,6 +420,7 @@
   <script type="module" src="/calls.js"></script>
   <script type="module" src="/queue.js"></script>
   <script type="module" src="/nav.js"></script>
+  <script type="module" src="/palette.js"></script>
   <script type="module" src="/docket.js"></script>
   <script type="module" src="/digest.js"></script>
   <script type="module" src="/projects.js"></script>

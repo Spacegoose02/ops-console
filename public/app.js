@@ -150,6 +150,22 @@ function attentionScore(r) {
   return (r.ci?.state === 'failing' ? 100 : 0) + (r.pulls?.length || 0) * 5 + (r.errors?.length ? 50 : 0) + (r.openIssues || 0);
 }
 
+/** A repo worth a look: failing CI, errors, open PRs or unmerged branches. */
+function needsLook(r) {
+  return r.ci?.state === 'failing' || r.errors?.length || r.pulls?.length || (r.branches?.items || []).some((b) => b.ahead > 0);
+}
+
+// One line of counts that leaves out the zeros.
+function counts(r, drift) {
+  const n = (v, one, many) => `${v} ${v === 1 ? one : many}`;
+  const parts = [
+    r.pulls?.length ? `<span class="warn">${n(r.pulls.length, 'open PR', 'open PRs')}</span>` : '',
+    r.openIssues ? n(r.openIssues, 'issue', 'issues') : '',
+    drift.length ? n(drift.length, 'unmerged branch', 'unmerged branches') : '',
+  ].filter(Boolean);
+  return parts.length ? parts.join(' · ') : '<span class="muted">Nothing open</span>';
+}
+
 function renderRepos(g) {
   const d = g?.data;
   if (!d) { $('#repos').innerHTML = `<div class="empty">${g?.error ? esc(g.error) : 'Collecting…'}</div>`; return; }
@@ -164,6 +180,13 @@ function renderRepos(g) {
   if (sort === 'name') repos.sort((a, b) => a.name.localeCompare(b.name));
   if (sort === 'prs') repos.sort((a, b) => (b.pulls?.length || 0) - (a.pulls?.length || 0));
   if (sort === 'attention') repos.sort((a, b) => attentionScore(b) - attentionScore(a));
+  // By default only repos with something to look at; "All" shows the rest.
+  const busy = repos.filter(needsLook);
+  const showAll = prefs.repoScope === 'all' || !busy.length || q;
+  $('#repo-scope').innerHTML = `
+    <button class="chip-btn ${showAll ? '' : 'on'}" data-scope="busy" ${busy.length ? '' : 'disabled'}>Needs a look · ${busy.length}</button>
+    <button class="chip-btn ${showAll ? 'on' : ''}" data-scope="all">All · ${repos.length}</button>`;
+  if (!showAll) repos = busy;
 
   $('#repos').innerHTML = repos.map((r) => {
     const [ciCls, ciText] = CI[r.ci?.state] || ['', `CI ${r.ci?.state || '?'}`];
@@ -183,9 +206,7 @@ function renderRepos(g) {
         </div>
         <div class="row"><span class="k">${esc(r.defaultBranch || '')}${r.language ? ` · ${esc(r.language)}` : ''}</span><span>pushed ${ago(r.pushedAt)}</span></div>
         ${last ? `<div class="commit pii"><b>${esc(last.message)}</b> · ${esc(last.author || '')} · ${ago(last.date)}</div>` : `<div class="commit">${r.empty ? 'Empty repository' : 'No commits found'}</div>`}
-        <div class="row"><span class="k">Open PRs</span><span>${r.pulls?.length ?? '–'}</span></div>
-        <div class="row"><span class="k">Open issues</span><span>${r.openIssues ?? '–'}</span></div>
-        <div class="row"><span class="k">Branches</span><span>${r.branches ? `${r.branches.total} besides ${esc(r.defaultBranch)}${drift.length ? ` · ${drift.length} with unmerged work` : ''}` : '–'}</span></div>
+        <div class="counts">${counts(r, drift)}</div>
         ${chips ? `<div class="chips">${chips}</div>` : ''}
         ${r.errors?.length ? `<div class="error">${esc(r.errors[0])}</div>` : ''}
         <button class="link" data-repo="${esc(r.fullName)}">Details</button>
@@ -232,6 +253,13 @@ $('#sort').value = prefs.sort || 'pushed';
 $('#sort').addEventListener('change', (e) => { prefs.sort = e.target.value; savePrefs(); renderRepos(state.collectors.github); });
 $('#hide-forks').checked = Boolean(prefs.hideForks);
 $('#hide-forks').addEventListener('change', (e) => { prefs.hideForks = e.target.checked; savePrefs(); renderRepos(state.collectors.github); });
+$('#repo-scope').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-scope]');
+  if (!b) return;
+  prefs.repoScope = b.dataset.scope;
+  savePrefs();
+  renderRepos(state.collectors.github);
+});
 $('#repos').addEventListener('click', (e) => { const b = e.target.closest('button[data-repo]'); if (b) showRepo(b.dataset.repo); });
 
 const setPrivacy = (on) => { document.body.classList.toggle('privacy', on); $('#privacy').setAttribute('aria-pressed', String(on)); };

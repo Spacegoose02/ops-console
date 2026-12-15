@@ -42,6 +42,14 @@ Click a repository name on a Feed, Calls, Handoffs or Docket card to open **#rep
 
 Prompts that arrive wrapped in harness markup (`<wake …><message …>…</message><system-note>…`) show only what the person wrote, and a prompt with nothing human in it is shown as "Automated message" and never becomes the card's "You:" line.
 
+### Search and jump
+
+Press **⌕** in the header, **Ctrl+K** (⌘K on a Mac) or **/** anywhere outside a text box. Type to jump to any view or repository focus page; the last row searches decisions, docs, wikis and past chats. Arrow keys move, Enter opens.
+
+On the focus page every section folds. What you fold is remembered per section, so a Sessions list you keep closed stays closed on every repo. Sessions shows the newest three with a "Show more" button.
+
+On the Dashboard, repository cards show one line of counts with the zeros left out, and the list starts on **Needs a look** (failing CI, errors, open PRs or unmerged branches). **All** shows every repo, and typing in the filter always searches all of them.
+
 ## Stage 3: Calls & Docket
 
 **Calls** lists every decision an agent is waiting on, with one-tap answers. Lettered choices (`A) … B) …`, `Option 1: …`) and `AskUserQuestion` options become buttons, a yes/no question ("Should I open the PR?") gets Yes / No, a plan gets Approve / Reject, and a permission prompt gets Allow / Deny. **Reply…** adds a note or a free-text answer, **Later** moves the call to the Docket, and **Dismiss** clears it.
