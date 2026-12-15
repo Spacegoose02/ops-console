@@ -38,7 +38,7 @@
     </nav>
     <div class="actions">
       <span id="live" class="pill">connecting…</span>
-      <button id="refresh" class="btn">Refresh</button>
+      <button id="refresh" class="btn" title="Refresh"><span class="ico" aria-hidden="true">↻</span><span class="lbl">Refresh</span></button>
       <a id="logout" class="btn ghost" href="/logout" hidden>Log out</a>
     </div>
   </header>
@@ -134,10 +134,20 @@
   </main>
 
   <main id="view-calls" hidden>
+    <div class="queue-summary" id="queue-summary"></div>
     <section class="panel">
       <div class="panel-head"><h2>Open calls</h2><span class="muted" id="calls-meta"></span></div>
       <div id="bridge-hint" class="hint" hidden></div>
       <div class="grid two" id="calls"></div>
+    </section>
+    <section class="panel" id="review-panel" hidden>
+      <div class="panel-head"><h2>To review</h2><span class="muted" id="review-meta"></span><button class="btn ghost small" id="review-all">Mark all reviewed</button></div>
+      <div class="list" id="review-list"></div>
+      <a class="link small-link" href="#handoffs">All handoffs →</a>
+    </section>
+    <section class="panel" id="broken-panel" hidden>
+      <div class="panel-head"><h2>Broken</h2><span class="muted" id="broken-meta"></span></div>
+      <div class="list" id="broken-list"></div>
     </section>
     <section class="panel">
       <div class="panel-head"><h2>Recently decided</h2><span class="muted">last 14 days</span></div>
@@ -339,6 +349,22 @@
     </section>
   </main>
 
+  <nav class="bottombar" aria-label="Main views">
+    <a href="#dashboard" data-view="dashboard"><span class="bb-ico" aria-hidden="true">⌂</span>Home</a>
+    <a href="#calls" data-view="calls"><span class="bb-ico" aria-hidden="true">?</span>Calls<span class="badge" data-mirror="calls-badge" hidden></span></a>
+    <a href="#feed" data-view="feed"><span class="bb-ico" aria-hidden="true">≋</span>Feed<span class="badge" data-mirror="feed-badge" hidden></span></a>
+    <a href="#docket" data-view="docket"><span class="bb-ico" aria-hidden="true">☰</span>Docket<span class="badge info" data-mirror="docket-badge" hidden></span></a>
+    <button type="button" id="more-btn" aria-haspopup="dialog"><span class="bb-ico" aria-hidden="true">⋯</span>More<span class="badge info dot-badge" id="more-badge" hidden></span></button>
+  </nav>
+
+  <dialog id="more-sheet" class="sheet" aria-label="More views">
+    <div class="sheet-grid" id="more-links"></div>
+    <div class="sheet-foot">
+      <a class="btn ghost" href="/logout" id="more-logout" hidden>Log out</a>
+      <form method="dialog"><button class="btn">Close</button></form>
+    </div>
+  </dialog>
+
   <dialog id="chat-dialog" class="wide">
     <div class="dialog-head">
       <div id="chat-head"></div>
@@ -384,6 +410,8 @@
   <script type="module" src="/feed.js"></script>
   <script type="module" src="/focus.js"></script>
   <script type="module" src="/calls.js"></script>
+  <script type="module" src="/queue.js"></script>
+  <script type="module" src="/nav.js"></script>
   <script type="module" src="/docket.js"></script>
   <script type="module" src="/digest.js"></script>
   <script type="module" src="/projects.js"></script>

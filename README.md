@@ -55,6 +55,14 @@ The agent folders are mounted read-only, so the console can't write into a sessi
 
 Gemini CLI and Antigravity calls are always triage.
 
+### One queue for everything that needs you
+
+The **Calls** view is also the single "needs you" queue. A row of counts at the top (calls, to review, broken) jumps to each part. Below the open calls are **To review** (finished agent sessions and Inbox tasks you haven't read yet, with one-tap **Reviewed** and **Mark all reviewed**) and **Broken** (failing CI on a default branch, containers down, failed backups and nearly full disks).
+
+### On a phone
+
+Below 600px wide the header shrinks to one row (the live pill becomes a dot and Refresh becomes ↻) and a bottom bar holds Home, Calls, Feed and Docket with their badges. **More** opens a sheet with every other view and Log out, and shows a dot when one of those views has a badge.
+
 **Docket** is your work queue: Doing on top, To do in your order, Done kept for 30 days. Tap the circle to move an item along (To do → Doing → Done), the arrows to reorder, and the item to edit its title, project and notes. Items also arrive from **Later** on a call and from agents through the bridge. Calls and the Docket are stored in `/data/calls.json` and `/data/docket.json`.
 
 ### Answer agents from Calls (Claude Code hook)

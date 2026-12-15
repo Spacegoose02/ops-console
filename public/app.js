@@ -47,7 +47,8 @@ async function load() {
 function setLive(text, cls = '') {
   const el = $('#live');
   el.className = `pill ${cls}`;
-  el.innerHTML = `<span class="dot"></span>${esc(text)}`;
+  el.innerHTML = `<span class="dot"></span><span class="live-text">${esc(text)}</span>`;
+  el.title = text;
 }
 function tickLive() {
   if (!lastFetch) return;
@@ -217,7 +218,10 @@ function showView() {
   const h = location.hash.slice(1).split(/[/?]/)[0];
   const v = VIEWS.includes(h) ? h : 'dashboard';
   for (const name of VIEWS) $(`#view-${name}`).hidden = name !== v;
-  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.view === v));
+  document.querySelectorAll('.tab, .bottombar [data-view]').forEach((t) => t.classList.toggle('on', t.dataset.view === v));
+  // On a phone, views that aren't on the bottom bar light up "More".
+  const bottom = [...document.querySelectorAll('.bottombar [data-view]')].map((t) => t.dataset.view);
+  $('#more-btn')?.classList.toggle('on', !bottom.includes(v) && v !== 'repo');
 }
 window.addEventListener('hashchange', showView);
 showView();
@@ -236,14 +240,16 @@ $('#privacy').addEventListener('click', () => { prefs.privacy = !prefs.privacy; 
 
 $('#refresh').addEventListener('click', async (e) => {
   const btn = e.currentTarget;
+  const lbl = btn.querySelector('.lbl');
   btn.disabled = true;
-  btn.textContent = 'Refreshing…';
+  btn.classList.add('spinning');
+  lbl.textContent = 'Refreshing…';
   try {
     const res = await fetch('/api/refresh', { method: 'POST' });
-    if (res.status === 429) btn.textContent = 'Just refreshed';
+    if (res.status === 429) lbl.textContent = 'Just refreshed';
     await load();
   } finally {
-    setTimeout(() => { btn.disabled = false; btn.textContent = 'Refresh'; }, 1500);
+    setTimeout(() => { btn.disabled = false; btn.classList.remove('spinning'); lbl.textContent = 'Refresh'; }, 1500);
   }
 });
 

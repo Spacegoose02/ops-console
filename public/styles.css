@@ -179,7 +179,7 @@ body.privacy .pii { filter: blur(6px); }
 .card.call.live { border-color: color-mix(in srgb, var(--ok) 60%, transparent); }
 .card.call .msg { cursor: pointer; }
 .options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.options .btn { flex: 1 1 140px; text-align: left; white-space: normal; padding: 10px 12px; }
+.options .btn { flex: 0 1 auto; text-align: left; white-space: normal; padding: 8px 12px; }
 .reply { display: flex; gap: 8px; margin-top: 10px; align-items: flex-end; }
 .reply textarea, .edit-form input, .edit-form textarea {
   flex: 1; width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; resize: vertical;
@@ -211,7 +211,6 @@ body.privacy .pii { filter: blur(6px); }
 
 @media (max-width: 600px) {
   .tab { padding: 5px 6px; font-size: 13px; }
-  .options .btn { flex-basis: 100%; }
 }
 .item > .pill { white-space: normal; text-align: center; flex: 0 1 auto; }
 
@@ -539,3 +538,66 @@ a.repo-link:hover, a.repo-link:focus-visible { color: var(--accent); border-bott
 .focus-head > .focus-stats { flex: 1 0 100%; }
 .focus-list li .line > .muted { flex: none; white-space: nowrap; }
 .focus-list li > .muted.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Refresh button: icon + label; the label hides on a phone. */
+#refresh { display: inline-flex; gap: 6px; align-items: center; }
+#refresh .ico { display: inline-block; }
+#refresh.spinning .ico { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Phone navigation: bottom bar + More sheet. Hidden on wider screens. */
+.bottombar { display: none; }
+@media (max-width: 600px) {
+  .topbar { flex-wrap: nowrap; padding: 8px 12px; }
+  .topbar .tabs, #logout { display: none; }
+  .brand { min-width: 0; gap: 8px; }
+  .brand h1 { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .logo { width: 28px; height: 28px; font-size: 11px; }
+  .actions { flex-wrap: nowrap; gap: 6px; }
+  #live { padding: 6px; }
+  #live .live-text { display: none; }
+  #refresh { padding: 6px 10px; }
+  #refresh .lbl { display: none; }
+  body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+  .bottombar {
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 6;
+    background: rgba(13, 17, 23, .96); backdrop-filter: blur(8px);
+    border-top: 1px solid var(--line);
+    padding: 4px env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .bottombar a, .bottombar button {
+    position: relative; display: grid; justify-items: center; gap: 1px; padding: 6px 0 4px;
+    color: var(--muted); text-decoration: none; font: inherit; font-size: 11px; font-weight: 600;
+    background: none; border: 0; cursor: pointer; min-height: 50px;
+  }
+  .bottombar .bb-ico { font-size: 20px; line-height: 24px; height: 24px; }
+  .bottombar .on { color: var(--accent); }
+  .bottombar .badge { position: absolute; top: 2px; left: calc(50% + 6px); font-size: 10px; min-width: 16px; padding: 0 4px; }
+  .bottombar .dot-badge { min-width: 9px; width: 9px; height: 9px; padding: 0; top: 6px; left: calc(50% + 8px); }
+}
+dialog.sheet { width: 100vw; max-width: 100vw; margin: auto 0 0; border-radius: 16px 16px 0 0; border-bottom: 0; padding: 14px 14px calc(14px + env(safe-area-inset-bottom)); }
+@media (min-width: 601px) { dialog.sheet { width: min(480px, 94vw); margin: auto; border-radius: var(--radius); border-bottom: 1px solid var(--line); } }
+.sheet-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.sheet-link { display: flex; gap: 6px; align-items: center; justify-content: center; padding: 14px 6px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); text-decoration: none; color: var(--text); font-weight: 600; font-size: 13px; }
+.sheet-link.on { border-color: var(--accent); color: var(--accent); }
+.sheet-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 12px; }
+.sheet-foot form { margin-left: auto; }
+
+/* One "needs you" queue on the Calls view. */
+.queue-summary { display: flex; gap: 8px; flex-wrap: wrap; }
+.queue-summary a.pill { text-decoration: none; font-size: 13px; padding: 5px 12px; }
+.queue-summary b { color: var(--text); }
+#view-calls section.panel { scroll-margin-top: 70px; }
+.review-item .btn, .broken .btn { flex: none; }
+.needs-flag { color: var(--bad); }
+.item.broken { border-left: 3px solid var(--bad); }
+.item.broken.warn { border-left-color: var(--warn); }
+.item.broken .pill { flex: none; }
+.small-link { display: inline-block; margin-top: 8px; font-size: 12px; color: var(--info); text-decoration: none; }
+
+/* Calls cards: compact options and one row of small secondary actions. */
+@media (max-width: 600px) { .card.call .msg.clamp { -webkit-line-clamp: 4; } }
+.call-actions { justify-content: flex-start; align-items: center; gap: 6px; }
+.call-actions .btn.small { margin-left: 0; }
+.call-actions .session-link { margin-left: auto; font-size: 12px; color: var(--info); text-decoration: none; }

@@ -40,6 +40,7 @@ async function load() {
     if (res.status === 401) { location.href = '/login'; return; }
     data = await res.json();
     setBadge(data.open.length);
+    window.dispatchEvent(new CustomEvent('ops:calls', { detail: { open: data.open.length } }));
     render();
   } catch {
     $('#calls-meta').textContent = 'offline';
@@ -83,11 +84,11 @@ function callCard(c) {
           <textarea data-draft="${esc(c.id)}" rows="3" maxlength="4000" placeholder="${options ? 'Add a note, or type your own answer' : 'Type your answer'}">${esc(drafts[c.id] || '')}</textarea>
           <button class="btn primary" data-send="${esc(c.id)}">Send</button>
         </div>` : ''}
-      <div class="card-actions">
-        ${c.sessionKey ? `<a class="btn ghost" href="#feed" data-session="${esc(c.sessionKey)}">Session</a>` : ''}
-        ${terminalOnly ? '' : `<button class="btn ghost" data-reply="${esc(c.id)}">${replyOpen ? 'Hide reply' : 'Reply…'}</button>`}
-        <button class="btn ghost" data-defer="${esc(c.id)}" title="Add to the Docket and let the agent stop">Later</button>
-        <button class="btn ghost" data-dismiss="${esc(c.id)}">${terminalOnly ? 'Handled' : 'Dismiss'}</button>
+      <div class="card-actions call-actions">
+        ${terminalOnly ? '' : `<button class="btn ghost small" data-reply="${esc(c.id)}">${replyOpen ? 'Hide reply' : 'Reply…'}</button>`}
+        <button class="btn ghost small" data-defer="${esc(c.id)}" title="Add to the Docket and let the agent stop">Later</button>
+        <button class="btn ghost small" data-dismiss="${esc(c.id)}">${terminalOnly ? 'Handled' : 'Dismiss'}</button>
+        ${c.sessionKey ? `<a class="link session-link" href="#feed" data-session="${esc(c.sessionKey)}">Session →</a>` : ''}
       </div>
     </div>`;
 }
