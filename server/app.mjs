@@ -6,6 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { buildWatchers } from './watchers/index.mjs';
+import { buildFocus, knownRepos } from './focus/index.mjs';
 
 const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public');
 const VERSION = JSON.parse(
@@ -291,6 +292,27 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
       // The list view drops routine entries to stay light on a phone.
       const sessions = v.sessions.map((s) => ({ ...s, entries: s.entries.filter((e) => e.category !== 'routine') }));
       return send(res, 200, { ...v, sessions, updatedAt: st.updatedAt, error: st.error });
+    }
+
+    // One repository's slice of everything: #repo/<name>.
+    if (p === '/api/focus' && req.method === 'GET') {
+      const st = scheduler.state || {};
+      const v = feed ? feed.view(st.feed?.data) || { sessions: [], needsYou: [] } : null;
+      const src = {
+        github: st.github?.data || null,
+        feed: v,
+        calls: calls ? calls.list() : null,
+        docket: docket ? docket.list() : null,
+        inbox: inbox ? inbox.list() : null,
+        handoffs: handoffs ? handoffs.query({ limit: 500 }).items : null,
+        decisions: knowledge ? knowledge.decisions.list({ limit: 2000 }).items : null,
+        docs: knowledge ? knowledge.docs.overview().repos : null,
+        sync: sync && st.sync?.data?.configured ? st.sync.data : null,
+      };
+      const repo = (url.searchParams.get('repo') || '').slice(0, 300);
+      if (!repo) return send(res, 200, { repos: knownRepos(src) });
+      const out = buildFocus(repo, src);
+      return out ? send(res, 200, out) : send(res, 400, { error: 'repo required' });
     }
 
     if (p === '/api/feed/ack' && req.method === 'POST' && feed) {

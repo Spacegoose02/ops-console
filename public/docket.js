@@ -1,6 +1,7 @@
 // Docket view: your work queue. Doing on top, then To do in your order.
 // Items can come from you, from a call you pushed to "Later", or from an
 // agent through the bridge.
+import { repoHref } from './repo-ui.js';
 const $ = (sel) => document.querySelector(sel);
 
 const esc = (v) =>
@@ -63,7 +64,7 @@ function row(i, idx, list) {
       <div class="item-main" data-edit="${esc(i.id)}">
         <div class="pii">${esc(i.title)}</div>
         <div class="chips">
-          ${i.project ? `<span class="chip pii">${esc(i.project)}</span>` : ''}
+          ${i.project ? `<a class="chip pii" href="${repoHref(i.project)}" title="Open this repo's focus view">${esc(i.project)}</a>` : ''}
           ${SOURCE[i.source?.type] ? `<span class="chip">${esc(SOURCE[i.source.type])}${i.source.agent ? ` · ${esc(i.source.agent)}` : ''}</span>` : ''}
           ${i.notes ? '<span class="chip">notes</span>' : ''}
           <span class="chip">${i.status === 'done' ? `done ${ago(i.doneAt)}` : ago(i.createdAt)}</span>
@@ -117,6 +118,7 @@ $('#docket-add').addEventListener('submit', (e) => {
 
 $('#view-docket').addEventListener('click', (e) => {
   const t = e.target;
+  if (t.closest('a[href^="#repo/"]')) return; // project chip opens the repo focus view
   const f = t.closest('#docket-filter [data-show]');
   if (f) { show = f.dataset.show; return render(); }
   const st = t.closest('[data-status]');

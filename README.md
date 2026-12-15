@@ -36,6 +36,12 @@ When push notifications are set up, a finished session with a model summary send
 
 Transcripts are read strictly read-only and tail-bounded. Only the last `FEED_TAIL_KB` (1 MB by default) of each file is read, so multi-GB logs are fine. Parses are cached by file size and time, and common secrets (GitHub, OpenAI, AWS and Google keys, bearer tokens, `password=`) are redacted before anything is sent to the browser. Gemini's project folders are hashes. To name them, add `"projects": { "<hash>": "my-game" }` to the Gemini entry in `agents.json`.
 
+### Repository focus
+
+Click a repository name on a Feed, Calls, Handoffs or Docket card to open **#repo/<name>**, a page for that repo alone: its open calls, agent sessions, GitHub PRs, commits and unmerged branches, handoffs, Docket items, Agent Inbox tasks, decisions, docs and Sync state. The picker at the top switches repos. Names are matched by their last path segment, case-insensitively, so `C:\Code\Racky`, `Spacegoose02/racky` and a Docket item tagged `Racky` all land on the same page. `GET /api/focus?repo=<name>` returns the same data as JSON, and `GET /api/focus` lists every repo seen.
+
+Prompts that arrive wrapped in harness markup (`<wake …><message …>…</message><system-note>…`) show only what the person wrote, and a prompt with nothing human in it is shown as "Automated message" and never becomes the card's "You:" line.
+
 ## Stage 3: Calls & Docket
 
 **Calls** lists every decision an agent is waiting on, with one-tap answers. Lettered choices (`A) … B) …`, `Option 1: …`) and `AskUserQuestion` options become buttons, a yes/no question ("Should I open the PR?") gets Yes / No, a plan gets Approve / Reject, and a permission prompt gets Allow / Deny. **Reply…** adds a note or a free-text answer, **Later** moves the call to the Docket, and **Dismiss** clears it.

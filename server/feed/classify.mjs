@@ -30,6 +30,26 @@ export function looksLikeAsk(text = '') {
   return false;
 }
 
+// Prompts delivered by a harness or orchestrator arrive wrapped in markup
+// (<wake reason="…"><message …>text</message><system-note>…</system-note>).
+// Keep only what a person said: the triggering <message>, else the last one,
+// else the text with the machine blocks removed. Returns '' when nothing
+// human is left (a status ping), so callers can treat it as automated.
+const MACHINE_BLOCKS = /<(system-note|system-reminder|session-context|untrusted-[\w-]+|command-[\w-]+|local-command-[\w-]+)\b[^>]*>[\s\S]*?<\/\1[^>]*>/gi;
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", '#34': '"' };
+const decode = (s) => s.replace(/&(amp|lt|gt|quot|apos|#39|#34);/g, (_, k) => ENTITIES[k]);
+export function cleanPrompt(text = '') {
+  const s = String(text ?? '');
+  if (!/<\/?(wake|message|relay|coordinator-relay|note|system-note|system-reminder|session-context)\b/i.test(s)) return s.trim();
+  const msgs = [...s.matchAll(/<message\b([^>]*)>([\s\S]*?)<\/message>/gi)]
+    .filter((m) => !/\bfrom="system"/i.test(m[1]) && m[2].trim());
+  const pick = msgs.findLast((m) => /\btrigger="true"/i.test(m[1])) || msgs.at(-1);
+  const note = s.match(/<note>([\s\S]*?)<\/note>/i);
+  const raw = pick ? pick[2] : note ? note[1] : s.replace(MACHINE_BLOCKS, '');
+  return decode(raw.replace(MACHINE_BLOCKS, '').replace(/<\/?[a-z][\w-]*(\s[^>]*)?>/gi, ' '))
+    .replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
+}
+
 const firstLine = (t = '', n = 160) => {
   const line = t.trim().split('\n').find((l) => l.trim()) || '';
   return line.length > n ? `${line.slice(0, n - 1)}…` : line;
@@ -90,7 +110,8 @@ export function classifySession(events, opts = {}) {
   events.forEach((e, i) => {
     const base = { id: e.id || `i${i}`, ts: e.ts };
     if (e.type === 'prompt') {
-      entries.push({ ...base, category: 'prompt', title: firstLine(e.text), text: clip(e.text, 2000) });
+      const said = cleanPrompt(e.text);
+      entries.push({ ...base, category: 'prompt', auto: !said, title: said ? firstLine(said) : 'Automated message', text: clip(said || e.text, 2000) });
     } else if (e.type === 'text') {
       const isFinal = finalText.has(i);
       entries.push({ ...base, category: isFinal ? 'key' : 'routine', final: isFinal, title: firstLine(e.text), text: clip(e.text, isFinal ? 6000 : 600) });
@@ -133,7 +154,7 @@ export function classifySession(events, opts = {}) {
   }
 
   const lastKey = entries.findLast((x) => x.category === 'key' && x.final) || entries.findLast((x) => x.category === 'key');
-  const lastPrompt = entries.findLast((x) => x.category === 'prompt');
+  const lastPrompt = entries.findLast((x) => x.category === 'prompt' && !x.auto);
   const counts = { 'needs-you': 0, key: 0, routine: 0, command: 0, prompt: 0 };
 
   // What the session touched, for end-of-session summaries.
