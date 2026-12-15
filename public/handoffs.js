@@ -1,5 +1,6 @@
 // Handoffs & Reviews view: every finished session and Inbox task, by day and
 // agent, with a "reviewed" mark so the tile counts what you haven't read.
+import { repoLink } from './repo-ui.js';
 const $ = (sel) => document.querySelector(sel);
 const esc = (v) =>
   String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -68,7 +69,7 @@ function entry(i) {
         <div class="sum-head">${tag}<strong class="pii">${esc(i.headline)}</strong></div>
         <label class="check review" title="Mark reviewed"><input type="checkbox" data-review ${i.reviewedAt ? 'checked' : ''}> Reviewed</label>
       </div>
-      <div class="muted"><span class="agent">${esc(i.agentName)}</span>${i.project ? ` · <span class="pii">${esc(i.project)}</span>` : ''}${i.branch ? ` · <span class="pii">${esc(i.branch)}</span>` : ''} · ${time(i.endedAt)}</div>
+      <div class="muted"><span class="agent">${esc(i.agentName)}</span>${i.project ? ` · ${repoLink(i.project)}` : ''}${i.branch ? ` · <span class="pii">${esc(i.branch)}</span>` : ''} · ${time(i.endedAt)}</div>
       <div class="session-sum">
         ${list('Done', i.done, 'clamp')}
         ${list('Changed', i.changed)}

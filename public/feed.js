@@ -1,18 +1,9 @@
 // Feed view: sessions from every agent, sorted into Needs you / Key updates /
 // Commands / Routine, with a per-session timeline.
+import { esc, ago, repoLink, summaryBlock, inline } from './repo-ui.js';
+
 const $ = (sel) => document.querySelector(sel);
 const POLL_MS = 20_000;
-
-const esc = (v) =>
-  String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-function ago(iso) {
-  if (!iso) return '';
-  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
-  if (s < 60) return `${Math.round(s)}s ago`;
-  if (s < 3600) return `${Math.round(s / 60)}m ago`;
-  if (s < 86400) return `${Math.round(s / 3600)}h ago`;
-  return `${Math.round(s / 86400)}d ago`;
-}
 const time = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
 
 const prefs = JSON.parse(localStorage.getItem('ops-feed') || '{}');
@@ -90,7 +81,7 @@ function render() {
   $('#needs').innerHTML = feed.needsYou?.length
     ? feed.needsYou.map((n) => `
       <div class="card attention">
-        <div class="card-head"><h3>${esc(n.agentName)} · <span class="pii">${esc(n.project)}</span></h3><span class="muted">${ago(n.ts)}</span></div>
+        <div class="card-head"><h3><span class="agent">${esc(n.agentName)}</span> · ${repoLink(n.project)}</h3><span class="muted">${ago(n.ts)}</span></div>
         <div class="reason">${esc(n.reason)}</div>
         <div class="msg clamp pii">${esc(n.text)}</div>
         <div class="card-actions">
@@ -105,23 +96,31 @@ function render() {
   document.querySelectorAll('#status-filter .chip-btn').forEach((b) => b.classList.toggle('on', b.dataset.status === status));
   const list = feed.sessions.filter((s) => (status === 'all' || s.status === status) && (!prefs.agent || s.agentName === prefs.agent));
 
-  $('#sessions').innerHTML = list.map((s) => `
-    <div class="card ${s.status === 'needs-you' ? 'attention' : ''}">
+  $('#sessions').innerHTML = list.map(sessionCard).join('') || '<div class="empty">No sessions match. Mount your agent folders and set CLAUDE_DIR / GEMINI_DIR to see them here.</div>';
+}
+
+// One tidy card per session: who and where on top, your last message on one
+// line, the summary with capped lists, and a footer pinned to the bottom so
+// cards in a row line up. Also used by the repo focus view.
+export function sessionCard(s) {
+  const c = s.counts || {};
+  const chips = [[c.key, 'key'], [c.command, 'cmds']].filter(([n]) => n).map(([n, l]) => `<span class="chip">${n} ${l}</span>`).join('');
+  return `
+    <div class="card sess ${s.status === 'needs-you' ? 'attention' : ''}">
       <div class="card-head">
-        <h3><span class="agent">${esc(s.agentName)}</span> · <span class="pii">${esc(s.project)}</span>${s.branch ? ` <span class="muted pii">${esc(s.branch)}</span>` : ''}</h3>
+        <h3><span class="agent">${esc(s.agentName)}</span> · ${repoLink(s.project) || '<span class="muted">no folder</span>'}${s.branch ? ` <span class="branch pii">${esc(s.branch)}</span>` : ''}</h3>
         ${statusPill(s.status)}
       </div>
-      ${s.title ? `<div class="muted pii">${esc(s.title)}</div>` : ''}
-      ${s.lastPrompt ? `<div class="you pii"><span class="k">You:</span> ${esc(s.lastPrompt)}</div>` : ''}
+      ${s.title ? `<div class="sess-title pii">${esc(s.title)}</div>` : ''}
+      ${s.lastPrompt ? `<div class="you pii" title="${esc(s.lastPrompt)}"><span class="k">You:</span> ${esc(s.lastPrompt)}</div>` : ''}
       ${sessionSummary(s)}
       ${s.error ? `<div class="error">${esc(s.error)}</div>` : ''}
-      <div class="row"><span class="k">${ago(s.lastActivity)}</span>
-        <span class="chips">
-          ${s.counts ? `<span class="chip">${s.counts.key} key</span><span class="chip">${s.counts.command} cmds</span><span class="chip">${s.counts.routine} routine</span>` : ''}
-        </span>
+      <div class="sess-foot">
+        <span class="muted">${ago(s.lastActivity)}</span>
+        <span class="chips">${chips}</span>
+        <button class="link" data-open="${esc(s.key)}">Timeline</button>
       </div>
-      <button class="link" data-open="${esc(s.key)}">Timeline</button>
-    </div>`).join('') || '<div class="empty">No sessions match. Mount your agent folders and set CLAUDE_DIR / GEMINI_DIR to see them here.</div>';
+    </div>`;
 }
 
 // One "what happened" block per finished session: the model's summary when
@@ -129,19 +128,11 @@ function render() {
 function sessionSummary(s) {
   const x = s.sessionSummary;
   if (!x) {
-    if (s.summary) return `<div class="msg clamp pii">${esc(s.summary.text || s.summary.title)}</div>`;
+    if (s.summary) return `<div class="msg clamp-4 pii">${inline(s.summary.text || s.summary.title)}</div>`;
     return '<div class="muted">No summary yet</div>';
   }
-  const list = (label, items, cls = '') => (items?.length
-    ? `<div class="sum-row ${cls}"><span class="k">${label}</span><ul>${items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>`
-    : '');
   const tag = x.source === 'model' ? 'AI summary' : s.aiSummaryPending ? 'Summarizing…' : 'Summary';
-  return `<div class="session-sum pii">
-      <div class="sum-head"><span class="sum-tag ${x.source}">${tag}</span><strong>${esc(x.headline)}</strong></div>
-      ${list('Done', x.done, x.source === 'heuristic' ? 'clamp' : '')}
-      ${list('Changed', x.changed)}
-      ${list('Needs you', x.needsYou, 'needs')}
-    </div>`;
+  return summaryBlock(x, { tag: `<span class="sum-tag ${esc(x.source)}">${tag}</span>` });
 }
 
 async function showSession(key) {
@@ -159,7 +150,7 @@ function renderTimeline() {
   const s = openSession;
   if (!s) return;
   $('#session-head').innerHTML = `
-    <h3>${esc(s.agentName)} · <span class="pii">${esc(s.project)}</span> ${statusPill(s.status)}</h3>
+    <h3><span class="agent">${esc(s.agentName)}</span> · ${repoLink(s.project)} ${statusPill(s.status)}</h3>
     <div class="muted pii">${esc(s.branch || '')}${s.truncated ? ' · older history not loaded (large log)' : ''}</div>`;
   document.querySelectorAll('#cat-filter .chip-btn').forEach((b) => b.classList.toggle('on', prefs.cats.includes(b.dataset.cat)));
   const shown = s.entries.filter((e) => prefs.cats.includes(e.category));

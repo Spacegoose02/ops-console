@@ -2,6 +2,7 @@
 // "Live" calls come from the Claude Code hook and are delivered straight back
 // into the session. The rest come from the Feed (read-only transcripts): your
 // answer is saved and copied so you can paste it where the agent runs.
+import { repoLink } from './repo-ui.js';
 const $ = (sel) => document.querySelector(sel);
 const POLL_MS = 5_000;
 
@@ -67,7 +68,7 @@ function callCard(c) {
   return `
     <div class="card call ${c.live ? 'live' : 'attention'}">
       <div class="card-head">
-        <h3><span class="agent">${esc(c.agentName)}</span> · <span class="pii">${esc(c.project || '')}</span></h3>
+        <h3><span class="agent">${esc(c.agentName)}</span> · ${repoLink(c.project)}</h3>
         <span class="badges">
           ${c.live ? '<span class="pill ok" title="The agent is holding for your answer"><span class="dot"></span>live</span>' : '<span class="pill" title="Your answer is saved and copied for you to paste"><span class="dot"></span>triage</span>'}
           <span class="muted">${ago(c.createdAt)}</span>
@@ -119,7 +120,7 @@ function render() {
   $('#calls-recent').innerHTML = data.recent.map((c) => `
     <div class="item">
       <div class="item-main">
-        <div><span class="agent">${esc(c.agentName)}</span> · <span class="pii">${esc(c.project || '')}</span> <span class="muted">· ${ago(c.resolvedAt)}</span></div>
+        <div><span class="agent">${esc(c.agentName)}</span> · ${repoLink(c.project)} <span class="muted">· ${ago(c.resolvedAt)}</span></div>
         <div class="muted pii one-line">${esc((c.text || '').split('\n').find((l) => l.trim() && !/^plan ready/i.test(l)) || '')}</div>
         ${c.answer ? `<div class="pii one-line">→ ${esc(c.answer)}</div>` : ''}
       </div>
