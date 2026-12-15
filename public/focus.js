@@ -11,6 +11,7 @@ let data = null;
 let repos = [];
 let current = '';
 let timer = null;
+let muted = null; // repo keys with alerts off; null until loaded or when alerts are off
 
 const want = () => {
   const m = location.hash.match(/^#repo\/([^?]*)/);
@@ -28,10 +29,12 @@ async function load() {
   const repo = want();
   if (repo == null) return;
   try {
-    const [d, list] = await Promise.all([
+    const [d, list, alerts] = await Promise.all([
       repo ? getJson(`/api/focus?repo=${encodeURIComponent(repo)}`) : null,
       repos.length ? { repos } : getJson('/api/focus'),
+      muted ? null : fetch('/api/notify', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ]);
+    if (alerts?.settings) muted = alerts.settings.muted || [];
     repos = list?.repos || repos;
     if (repo !== want()) return; // moved on while loading
     data = d;
@@ -47,6 +50,7 @@ function showView() {
   if (want() == null) return;
   if (want() !== current) {
     data = null;
+    allSessions = false;
     $('#focus-body').innerHTML = '<div class="empty">Loading…</div>';
     window.scrollTo(0, 0);
   }
@@ -63,11 +67,19 @@ const INBOX = { queued: ['', 'Queued'], delivered: ['info', 'Delivered'], done: 
 const pill = ([cls, label]) => `<span class="pill ${cls}">${esc(label)}</span>`;
 const ext = (href, text) => `<a href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`;
 
+// Sections fold. What you fold is remembered per section (not per repo), so
+// a long Sessions list you keep closed stays closed on every repo page.
+const folded = new Set(JSON.parse(localStorage.getItem('ops-focus-folded') || '[]'));
+const saveFolded = () => localStorage.setItem('ops-focus-folded', JSON.stringify([...folded]));
+const SESSIONS_SHOWN = 3;
+let allSessions = false;
+
 function panel(title, body, { meta = '', more = '', cls = '', id = '' } = {}) {
-  return `<section class="panel ${cls}"${id ? ` id="${id}"` : ''}>
-    <div class="panel-head"><h2>${title}</h2><span class="muted">${meta}${more ? ` · ${more}` : ''}</span></div>
+  const key = id || `focus-${title.toLowerCase().replace(/[^a-z]+/g, '-')}`;
+  return `<details class="panel fold ${cls}" id="${key}" data-fold="${key}"${folded.has(key) ? '' : ' open'}>
+    <summary class="panel-head"><h2>${title}</h2><span class="muted">${meta}${more ? ` · ${more}` : ''}</span></summary>
     ${body}
-  </section>`;
+  </details>`;
 }
 
 function picker() {
@@ -101,13 +113,14 @@ function render() {
         ${g ? ext(g.url, '<span class="pill">GitHub ↗</span>') : ''}
         ${ciText ? (g.ci?.url ? `<a class="pill ${ciCls}" href="${esc(g.ci.url)}" target="_blank" rel="noopener">${ciText}</a>` : pill([ciCls, ciText])) : ''}
         ${c.working ? pill(['ok', `${c.working} working`]) : ''}
+        ${muted ? `<button class="pill mute-btn ${muted.includes(d.key) ? 'warn' : ''}" data-mute="${esc(d.key)}" title="Phone alerts for this repo">${muted.includes(d.key) ? '🔕 Alerts muted' : '🔔 Alerts on'}</button>` : ''}
       </h2>
       ${others.length ? `<div class="muted focus-aka pii">Also seen as ${others.map(esc).join(', ')}</div>` : ''}
       ${g?.description ? `<div class="muted focus-aka pii">${esc(g.description)}</div>` : ''}
     </div>
     ${picker()}
     <div class="focus-stats">
-      ${stat('Needs you', c.needsYou, '#calls', c.needsYou ? 'bad' : '')}
+      ${stat('Needs you', c.needsYou, c.needsYou ? '#focus-needs' : '', c.needsYou ? 'bad' : '')}
       ${stat('Sessions', c.sessions, '#focus-sessions')}
       ${g ? stat('Open PRs', g.pulls?.length ?? 0, '#focus-github', g.pulls?.length ? 'warn' : '') : ''}
       ${g ? stat('Issues', g.openIssues ?? 0, `${esc(g.url)}/issues`) : ''}
@@ -125,9 +138,9 @@ function render() {
     (d.calls?.open.length ? d.calls.open : d.needsYou).map((x) => `<li>
       <div class="line"><span><span class="agent">${esc(x.agentName)}</span> · ${esc(x.reason || x.kind || 'question')}</span><span class="muted">${ago(x.createdAt || x.ts)}</span></div>
       <div class="msg clamp-4 pii">${inline(x.text)}</div>
-    </li>`).join('')}</ul><a class="link" href="#calls">Answer in Calls →</a>`, { cls: 'wide' }));
+    </li>`).join('')}</ul><a class="link" href="#calls">Answer in Calls →</a>`, { cls: 'wide', id: 'focus-needs' }));
 
-  add(d.sessions?.length, 'agent sessions', () => panel('Sessions', `<div class="grid two">${d.sessions.map(sessionCard).join('')}</div>`, { meta: `${c.sessions} in the Feed window`, cls: 'wide', id: 'focus-sessions' }));
+  add(d.sessions?.length, 'agent sessions', () => panel('Sessions', `<div class="grid two">${d.sessions.slice(0, allSessions ? undefined : SESSIONS_SHOWN).map(sessionCard).join('')}</div>${d.sessions.length > SESSIONS_SHOWN ? `<button class="btn ghost small more-sessions" data-more-sessions>${allSessions ? 'Show fewer' : `Show ${d.sessions.length - SESSIONS_SHOWN} more`}</button>` : ''}`, { meta: `${c.sessions} in the Feed window`, cls: 'wide', id: 'focus-sessions' }));
 
   if (g) {
     const drift = (g.branches?.items || []).filter((b) => b.ahead > 0);
@@ -148,7 +161,7 @@ function render() {
 
   add(d.docket?.length, 'docket items', () => panel('Docket', `<ul class="focus-list">${d.docket.map((i) => `<li><div class="line"><span class="pii">${esc(i.title)}</span>${pill(DOCKET[i.status] || ['', i.status])}</div>${i.notes ? `<div class="muted pii">${esc(i.notes)}</div>` : ''}</li>`).join('')}</ul><a class="link" href="#docket">Open Docket →</a>`, { meta: `${c.docket} open`, id: 'focus-docket' }));
 
-  add(d.inbox?.length, 'inbox tasks', () => panel('Agent inbox', `<ul class="focus-list">${d.inbox.map((t) => `<li><div class="line"><span class="pii">${esc(t.title)}</span>${pill(INBOX[t.status] || ['', t.status])}</div><span class="muted">${esc(t.agentName)} · ${ago(t.updatedAt)}</span></li>`).join('')}</ul><a class="link" href="#inbox">Open Inbox →</a>`));
+  add(d.inbox?.length, 'inbox tasks', () => panel('Agent inbox', `<ul class="focus-list">${d.inbox.map((t) => `<li><div class="line"><span class="pii">${esc(t.title)}</span>${pill(INBOX[t.status] || ['', t.status])}</div><span class="muted">${esc(t.agentName)} · ${ago(t.updatedAt)}</span></li>`).join('')}</ul><a class="link" href="#inbox">Open Inbox →</a>`, { id: 'focus-inbox' }));
 
   add(d.decisions?.length, 'decisions', () => panel('Decisions', `<ul class="focus-list">${d.decisions.slice(0, 10).map((x) => `<li>
       <div class="msg clamp-4 pii">${inline(x.question)}</div>
@@ -162,9 +175,9 @@ function render() {
     sections.push(panel('Sync', `<ul class="focus-list"><li>
       <div class="line"><span>${ext(sp.github.url, 'GitHub')} ↔ ${ext(sp.forgejo.url, esc(sp.forgejo.fullName))}</span>${pill(SYNC[sp.status] || ['', sp.status])}</div>
       <span class="muted">${sp.kind === 'pull-mirror' ? 'Pull mirror' : 'Separate copy'}${sp.note ? ` · ${esc(sp.note)}` : ''}</span>
-    </li></ul><a class="link" href="#sync">Open Sync →</a>`));
+    </li></ul><a class="link" href="#sync">Open Sync →</a>`, { id: 'focus-sync' }));
   } else if (d.sync?.githubOnly) {
-    sections.push(panel('Sync', '<div class="focus-empty">No Forgejo copy yet.</div><a class="link" href="#sync">Open Sync →</a>'));
+    sections.push(panel('Sync', '<div class="focus-empty">No Forgejo copy yet.</div><a class="link" href="#sync">Open Sync →</a>', { id: 'focus-sync' }));
   }
 
   $('#focus-body').innerHTML = `<div class="focus-grid">${sections.join('')}</div>${empty.length ? `<p class="focus-empty">Nothing here yet for: ${empty.join(', ')}.</p>` : ''}`;
@@ -179,7 +192,34 @@ document.addEventListener('click', (e) => {
   const a = e.target.closest('#view-repo a[href^="#focus-"]');
   if (!a) return;
   e.preventDefault();
-  document.getElementById(a.getAttribute('href').slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const el = document.getElementById(a.getAttribute('href').slice(1));
+  if (!el) return;
+  if (el.matches('details') && !el.open) el.open = true; // the toggle handler forgets the fold
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('#view-repo [data-mute]');
+  if (!b || !muted) return;
+  const key = b.dataset.mute;
+  const next = muted.includes(key) ? muted.filter((k) => k !== key) : [...muted, key];
+  b.disabled = true;
+  try {
+    const res = await fetch('/api/notify/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ muted: next }) });
+    if (res.ok) muted = (await res.json()).settings.muted || next;
+  } finally {
+    render();
+  }
+});
+document.addEventListener('toggle', (e) => {
+  const key = e.target.dataset?.fold;
+  if (!key) return;
+  if (e.target.open) folded.delete(key); else folded.add(key);
+  saveFolded();
+}, true);
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#view-repo [data-more-sessions]')) return;
+  allSessions = !allSessions;
+  render();
 });
 
 showView();

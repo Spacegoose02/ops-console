@@ -38,8 +38,12 @@ export function defaultSettings(config = {}) {
     digest: { enabled: true, time: config.digestTime || '08:00' },
     timezone: config.timezone || 'America/New_York',
     hideDetails: false,
+    muted: [],
   };
 }
+
+/** Same rule as the focus view: last path segment, lowercased. */
+export const repoKey = (name) => (String(name ?? '').trim().split(/[\\/]+/).filter(Boolean).at(-1) || '').replace(/\.git$/i, '').toLowerCase();
 
 export function validTimezone(tz) {
   try {
@@ -101,6 +105,10 @@ export function sanitizeSettings(input = {}, current) {
     out.timezone = input.timezone;
   }
   if (typeof input.hideDetails === 'boolean') out.hideDetails = input.hideDetails;
+  if (Array.isArray(input.muted)) {
+    out.muted = [...new Set(input.muted.filter((x) => typeof x === 'string').map(repoKey).filter((k) => k && k.length <= 100))].slice(0, 200);
+  }
+  if (!Array.isArray(out.muted)) out.muted = [];
   return out;
 }
 
@@ -164,6 +172,11 @@ export function createNotifier({ store, config = {}, fetchImpl, log = console, n
       tag: clip(`${type}:${str(p.key, 200) || crypto.randomBytes(4).toString('hex')}`, 120),
       type,
       ts: new Date(now()).toISOString(),
+      // Buttons on the notification itself (live calls: answer from the lock screen).
+      ...(p.call && Array.isArray(p.actions) && p.actions.length ? {
+        call: str(p.call, 300),
+        actions: p.actions.slice(0, 2).map((a) => ({ action: str(a.action, 100), title: clip(str(a.title, 60), 30) })).filter((a) => a.action && a.title),
+      } : {}),
     };
   }
 
@@ -213,6 +226,11 @@ export function createNotifier({ store, config = {}, fetchImpl, log = console, n
       const entry = { type: toggle, title: payload.title, body: payload.body, url: payload.url };
       if (!settings.types[toggle]) {
         return { sent: 0, reason: 'off' };
+      }
+      if (p.repo && settings.muted?.includes(repoKey(p.repo))) {
+        record({ ...entry, status: 'muted' });
+        await saveState();
+        return { sent: 0, reason: 'muted' };
       }
       const key = str(p.key, 300);
       const dedupe = key ? `${type}|${key}` : null;

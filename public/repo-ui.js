@@ -17,6 +17,19 @@ export function repoLink(name, cls = '') {
   return `<a class="repo-link pii ${cls}" href="${repoHref(name)}" title="${esc(name)} · open this repo's focus view">${esc(repoLabel(name))}</a>`;
 }
 
+/** Waiting items older than this fold into an "Older" group (Calls, Feed). */
+export const STALE_HOURS = 12;
+export const isStale = (iso, now = Date.now()) => Boolean(iso) && now - Date.parse(iso) > STALE_HOURS * 3600_000;
+
+/** Wraps older cards in a folded group with a bulk-clear button. */
+export function olderGroup(cardsHtml, n, { button, attr }) {
+  if (!n) return '';
+  return `<details class="older-group">
+    <summary><span>Older · ${n}</span><span class="muted">waiting more than ${STALE_HOURS}h</span><button type="button" class="btn ghost small" ${attr}>${button}</button></summary>
+    <div class="grid two">${cardsHtml}</div>
+  </details>`;
+}
+
 export function ago(iso) {
   if (!iso) return '';
   const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);

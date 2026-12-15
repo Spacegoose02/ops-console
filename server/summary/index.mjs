@@ -190,6 +190,7 @@ export function createSummarizer(cfg, store, opts = {}) {
         body: formatSummary(summary),
         url: '/#feed',
         key: `agent-done:${job.key}:${job.lastActivity}`,
+        repo: job.project || '',
       });
     } catch (err) {
       log.warn?.(`[summary] notify failed: ${err.message}`);

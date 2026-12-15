@@ -1,6 +1,6 @@
 // Feed view: sessions from every agent, sorted into Needs you / Key updates /
 // Commands / Routine, with a per-session timeline.
-import { esc, ago, repoLink, summaryBlock, inline } from './repo-ui.js';
+import { esc, ago, repoLink, summaryBlock, inline, isStale, olderGroup } from './repo-ui.js';
 
 const $ = (sel) => document.querySelector(sel);
 const POLL_MS = 20_000;
@@ -78,9 +78,8 @@ function render() {
   const cur = prefs.agent || '';
   sel.innerHTML = `<option value="">All agents</option>${agents.map((a) => `<option ${a === cur ? 'selected' : ''}>${esc(a)}</option>`).join('')}`;
 
-  $('#needs').innerHTML = feed.needsYou?.length
-    ? feed.needsYou.map((n) => `
-      <div class="card attention">
+  const needCard = (n) => `
+      <div class="card attention ${isStale(n.ts) ? 'stale' : ''}">
         <div class="card-head"><h3><span class="agent">${esc(n.agentName)}</span> · ${repoLink(n.project)}</h3><span class="muted">${ago(n.ts)}</span></div>
         <div class="reason">${esc(n.reason)}</div>
         <div class="msg clamp pii">${esc(n.text)}</div>
@@ -89,7 +88,13 @@ function render() {
           <a class="btn" href="#calls">Answer</a>
           <button class="btn primary" data-done="${esc(n.id)}">Mark done</button>
         </div>
-      </div>`).join('')
+      </div>`;
+  const needs = feed.needsYou || [];
+  const fresh = needs.filter((n) => !isStale(n.ts));
+  const older = needs.filter((n) => isStale(n.ts));
+  $('#needs').innerHTML = needs.length
+    ? fresh.map(needCard).join('') + (fresh.length ? '' : '<div class="empty">Nothing new is waiting on you.</div>')
+      + olderGroup(older.map(needCard).join(''), older.length, { button: 'Mark all older done', attr: `data-done-all="${esc(older.map((n) => n.id).join(' '))}"` })
     : '<div class="empty">Nothing is waiting on you.</div>';
 
   const status = prefs.status || 'all';
@@ -177,6 +182,13 @@ function label(e) {
 document.addEventListener('click', async (e) => {
   const open = e.target.closest('[data-open]');
   if (open) return showSession(open.dataset.open);
+  const all = e.target.closest('[data-done-all]');
+  if (all) {
+    e.preventDefault();
+    all.disabled = true;
+    await fetch('/api/feed/ack', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: all.dataset.doneAll.split(' ').filter(Boolean), done: true }) });
+    return load();
+  }
   const done = e.target.closest('[data-done]');
   if (done) {
     done.disabled = true;

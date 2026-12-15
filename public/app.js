@@ -47,7 +47,8 @@ async function load() {
 function setLive(text, cls = '') {
   const el = $('#live');
   el.className = `pill ${cls}`;
-  el.innerHTML = `<span class="dot"></span>${esc(text)}`;
+  el.innerHTML = `<span class="dot"></span><span class="live-text">${esc(text)}</span>`;
+  el.title = text;
 }
 function tickLive() {
   if (!lastFetch) return;
@@ -149,6 +150,22 @@ function attentionScore(r) {
   return (r.ci?.state === 'failing' ? 100 : 0) + (r.pulls?.length || 0) * 5 + (r.errors?.length ? 50 : 0) + (r.openIssues || 0);
 }
 
+/** A repo worth a look: failing CI, errors, open PRs or unmerged branches. */
+function needsLook(r) {
+  return r.ci?.state === 'failing' || r.errors?.length || r.pulls?.length || (r.branches?.items || []).some((b) => b.ahead > 0);
+}
+
+// One line of counts that leaves out the zeros.
+function counts(r, drift) {
+  const n = (v, one, many) => `${v} ${v === 1 ? one : many}`;
+  const parts = [
+    r.pulls?.length ? `<span class="warn">${n(r.pulls.length, 'open PR', 'open PRs')}</span>` : '',
+    r.openIssues ? n(r.openIssues, 'issue', 'issues') : '',
+    drift.length ? n(drift.length, 'unmerged branch', 'unmerged branches') : '',
+  ].filter(Boolean);
+  return parts.length ? parts.join(' · ') : '<span class="muted">Nothing open</span>';
+}
+
 function renderRepos(g) {
   const d = g?.data;
   if (!d) { $('#repos').innerHTML = `<div class="empty">${g?.error ? esc(g.error) : 'Collecting…'}</div>`; return; }
@@ -163,6 +180,13 @@ function renderRepos(g) {
   if (sort === 'name') repos.sort((a, b) => a.name.localeCompare(b.name));
   if (sort === 'prs') repos.sort((a, b) => (b.pulls?.length || 0) - (a.pulls?.length || 0));
   if (sort === 'attention') repos.sort((a, b) => attentionScore(b) - attentionScore(a));
+  // By default only repos with something to look at; "All" shows the rest.
+  const busy = repos.filter(needsLook);
+  const showAll = prefs.repoScope === 'all' || !busy.length || q;
+  $('#repo-scope').innerHTML = `
+    <button class="chip-btn ${showAll ? '' : 'on'}" data-scope="busy" ${busy.length ? '' : 'disabled'}>Needs a look · ${busy.length}</button>
+    <button class="chip-btn ${showAll ? 'on' : ''}" data-scope="all">All · ${repos.length}</button>`;
+  if (!showAll) repos = busy;
 
   $('#repos').innerHTML = repos.map((r) => {
     const [ciCls, ciText] = CI[r.ci?.state] || ['', `CI ${r.ci?.state || '?'}`];
@@ -182,9 +206,7 @@ function renderRepos(g) {
         </div>
         <div class="row"><span class="k">${esc(r.defaultBranch || '')}${r.language ? ` · ${esc(r.language)}` : ''}</span><span>pushed ${ago(r.pushedAt)}</span></div>
         ${last ? `<div class="commit pii"><b>${esc(last.message)}</b> · ${esc(last.author || '')} · ${ago(last.date)}</div>` : `<div class="commit">${r.empty ? 'Empty repository' : 'No commits found'}</div>`}
-        <div class="row"><span class="k">Open PRs</span><span>${r.pulls?.length ?? '–'}</span></div>
-        <div class="row"><span class="k">Open issues</span><span>${r.openIssues ?? '–'}</span></div>
-        <div class="row"><span class="k">Branches</span><span>${r.branches ? `${r.branches.total} besides ${esc(r.defaultBranch)}${drift.length ? ` · ${drift.length} with unmerged work` : ''}` : '–'}</span></div>
+        <div class="counts">${counts(r, drift)}</div>
         ${chips ? `<div class="chips">${chips}</div>` : ''}
         ${r.errors?.length ? `<div class="error">${esc(r.errors[0])}</div>` : ''}
         <button class="link" data-repo="${esc(r.fullName)}">Details</button>
@@ -217,7 +239,10 @@ function showView() {
   const h = location.hash.slice(1).split(/[/?]/)[0];
   const v = VIEWS.includes(h) ? h : 'dashboard';
   for (const name of VIEWS) $(`#view-${name}`).hidden = name !== v;
-  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.dataset.view === v));
+  document.querySelectorAll('.tab, .bottombar [data-view]').forEach((t) => t.classList.toggle('on', t.dataset.view === v));
+  // On a phone, views that aren't on the bottom bar light up "More".
+  const bottom = [...document.querySelectorAll('.bottombar [data-view]')].map((t) => t.dataset.view);
+  $('#more-btn')?.classList.toggle('on', !bottom.includes(v) && v !== 'repo');
 }
 window.addEventListener('hashchange', showView);
 showView();
@@ -228,6 +253,13 @@ $('#sort').value = prefs.sort || 'pushed';
 $('#sort').addEventListener('change', (e) => { prefs.sort = e.target.value; savePrefs(); renderRepos(state.collectors.github); });
 $('#hide-forks').checked = Boolean(prefs.hideForks);
 $('#hide-forks').addEventListener('change', (e) => { prefs.hideForks = e.target.checked; savePrefs(); renderRepos(state.collectors.github); });
+$('#repo-scope').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-scope]');
+  if (!b) return;
+  prefs.repoScope = b.dataset.scope;
+  savePrefs();
+  renderRepos(state.collectors.github);
+});
 $('#repos').addEventListener('click', (e) => { const b = e.target.closest('button[data-repo]'); if (b) showRepo(b.dataset.repo); });
 
 const setPrivacy = (on) => { document.body.classList.toggle('privacy', on); $('#privacy').setAttribute('aria-pressed', String(on)); };
@@ -236,14 +268,16 @@ $('#privacy').addEventListener('click', () => { prefs.privacy = !prefs.privacy; 
 
 $('#refresh').addEventListener('click', async (e) => {
   const btn = e.currentTarget;
+  const lbl = btn.querySelector('.lbl');
   btn.disabled = true;
-  btn.textContent = 'Refreshing…';
+  btn.classList.add('spinning');
+  lbl.textContent = 'Refreshing…';
   try {
     const res = await fetch('/api/refresh', { method: 'POST' });
-    if (res.status === 429) btn.textContent = 'Just refreshed';
+    if (res.status === 429) lbl.textContent = 'Just refreshed';
     await load();
   } finally {
-    setTimeout(() => { btn.disabled = false; btn.textContent = 'Refresh'; }, 1500);
+    setTimeout(() => { btn.disabled = false; btn.classList.remove('spinning'); lbl.textContent = 'Refresh'; }, 1500);
   }
 });
 

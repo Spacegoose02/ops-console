@@ -42,6 +42,14 @@ Click a repository name on a Feed, Calls, Handoffs or Docket card to open **#rep
 
 Prompts that arrive wrapped in harness markup (`<wake …><message …>…</message><system-note>…`) show only what the person wrote, and a prompt with nothing human in it is shown as "Automated message" and never becomes the card's "You:" line.
 
+### Search and jump
+
+Press **⌕** in the header, **Ctrl+K** (⌘K on a Mac) or **/** anywhere outside a text box. Type to jump to any view or repository focus page; the last row searches decisions, docs, wikis and past chats. Arrow keys move, Enter opens.
+
+On the focus page every section folds. What you fold is remembered per section, so a Sessions list you keep closed stays closed on every repo. Sessions shows the newest three with a "Show more" button.
+
+On the Dashboard, repository cards show one line of counts with the zeros left out, and the list starts on **Needs a look** (failing CI, errors, open PRs or unmerged branches). **All** shows every repo, and typing in the filter always searches all of them.
+
 ## Stage 3: Calls & Docket
 
 **Calls** lists every decision an agent is waiting on, with one-tap answers. Lettered choices (`A) … B) …`, `Option 1: …`) and `AskUserQuestion` options become buttons, a yes/no question ("Should I open the PR?") gets Yes / No, a plan gets Approve / Reject, and a permission prompt gets Allow / Deny. **Reply…** adds a note or a free-text answer, **Later** moves the call to the Docket, and **Dismiss** clears it.
@@ -54,6 +62,18 @@ The agent folders are mounted read-only, so the console can't write into a sessi
 | **triage** | The Feed spotted a question in a transcript, or the hook stopped waiting. | Your answer is saved, the Needs-you item is cleared, and the answer is copied so you can paste it where the agent runs. A stuck permission prompt can only be approved at the terminal. |
 
 Gemini CLI and Antigravity calls are always triage.
+
+### One queue for everything that needs you
+
+The **Calls** view is also the single "needs you" queue. A row of counts at the top (calls, to review, broken) jumps to each part. Below the open calls are **To review** (finished agent sessions and Inbox tasks you haven't read yet, with one-tap **Reviewed** and **Mark all reviewed**) and **Broken** (failing CI on a default branch, containers down, failed backups and nearly full disks).
+
+### Older items
+
+A triage call or Feed Needs-you item that has waited more than 12 hours folds into an **Older** group at the bottom, dimmed, with **Dismiss all older** (Calls) or **Mark all older done** (Feed). Live calls never go stale, since an agent is holding for them.
+
+### On a phone
+
+Below 600px wide the header shrinks to one row (the live pill becomes a dot and Refresh becomes ↻) and a bottom bar holds Home, Calls, Feed and Docket with their badges. **More** opens a sheet with every other view and Log out, and shows a dot when one of those views has a badge. Pull down from the top of any view to refresh it.
 
 **Docket** is your work queue: Doing on top, To do in your order, Done kept for 30 days. Tap the circle to move an item along (To do → Doing → Done), the arrows to reorder, and the item to edit its title, project and notes. Items also arrive from **Later** on a call and from agents through the bridge. Calls and the Docket are stored in `/data/calls.json` and `/data/docket.json`.
 
@@ -138,6 +158,14 @@ Each type has its own toggle. **Quiet hours** hold alerts and deliver them as on
 **Morning digest.** Every day at 8:00 AM (America/New_York by default, both changeable in the Digest tab) the console builds a digest and pushes a one-line summary: what merged in the last 24 hours, what's failing (CI, disks, agents, watchers, containers and backups), and what's waiting on you (open calls, open PRs, Docket). Tap it to open the **Digest** view, which keeps the last 14 days. **Make one now** builds one on demand without a push. If the server was down at digest time, it builds the digest when it's back but only pushes if it's less than 3 hours late.
 
 The VAPID key pair is created on first start and kept in `/data/vapid.json`. Keep it: new keys mean every device has to turn alerts on again. Devices, settings and alert history are in `/data/push-subs.json`, `/data/notify-settings.json` and `/data/notify-state.json`. The container needs outbound HTTPS to the push services (`fcm.googleapis.com`, `web.push.apple.com`, `*.push.services.mozilla.com`). Behind Cloudflare Access, a tapped alert opens the app normally; if your Access session has expired you'll see the Access login first.
+
+### Answer from the notification
+
+A live call with one or two choices (Allow / Deny, Approve / Reject, Yes / No, A / B) carries those as buttons on the alert. Tapping one sends the answer straight to the agent without opening the app, then shows "Sent: Allow" (or why it couldn't send). Android and desktop browsers show these buttons; iOS doesn't show notification buttons, so a tap there opens Calls as before.
+
+### Muting a repo
+
+Each repo's focus page has an **Alerts on / Alerts muted** button. A muted repo sends no phone alerts of any type (its calls still show in the console), and the alert log records them as `muted`. The list is under **Muted repos** in the Digest view's alert settings, where you can unmute. Modules that send alerts pass `repo` in the payload to take part.
 
 ### Sending alerts from other modules
 

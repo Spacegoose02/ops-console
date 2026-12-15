@@ -224,7 +224,7 @@ export function createSync({ config, store, source, notify, githubState, fetchIm
       for (const p of due) {
         const main = p.branches.find((b) => b.name === p.github.defaultBranch);
         const n = main && main.state !== 'same' ? ` (${p.github.defaultBranch}: +${main.ahead ?? '?'} on GitHub, +${main.behind ?? '?'} on Forgejo)` : '';
-        await notify('repo-drift', { title: `Out of sync: ${p.name}`, body: `${human[p.status]}${n}`, url: '/#sync', key: p.github.fullName });
+        await notify('repo-drift', { title: `Out of sync: ${p.name}`, body: `${human[p.status]}${n}`, url: '/#sync', key: p.github.fullName, repo: p.name });
       }
     }
     for (const p of due) st.drift[p.github.fullName].alerted = true;
