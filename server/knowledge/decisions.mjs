@@ -9,7 +9,7 @@ const MAX_ITEMS = 20_000;
 const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
 
 export function fromCall(c) {
-  if (!c || !c.id || c.status === 'open' || c.status === 'superseded') return null;
+  if (!c || !c.id || ['open', 'superseded', 'closed'].includes(c.status)) return null;
   return {
     id: c.id,
     source: 'call',
@@ -72,18 +72,18 @@ export function createDecisions(store) {
     return n;
   }
 
-  async function add(body = {}) {
+  async function add(body = {}, { reason = 'Logged by hand', source = 'manual' } = {}) {
     await loaded;
     const question = str(body.question || body.title, 4000).trim();
     const answer = str(body.answer, 8000).trim();
     if (!question || !answer) throw Object.assign(new Error('question and answer are required'), { status: 400 });
     const d = {
       id: `dec_${crypto.randomBytes(6).toString('hex')}`,
-      source: 'manual',
+      source,
       status: 'answered',
       kind: 'decision',
       question,
-      reason: 'Logged by hand',
+      reason,
       answer,
       agent: str(body.agent, 60).trim() || 'You',
       project: str(body.project, 120).trim(),

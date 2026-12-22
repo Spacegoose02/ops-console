@@ -26,6 +26,7 @@ export function buildWatchers({
   alerts = null,
   bridge = null,
   consoleInfo = null,
+  auth = null,
   thresholds = {},
   now = Date.now(),
 } = {}) {
@@ -77,6 +78,17 @@ export function buildWatchers({
   const services = [];
   if (consoleInfo) {
     services.push({ id: 'console', label: `Console :${consoleInfo.port}`, detail: `v${consoleInfo.version} · up ${fmtUp(consoleInfo.uptimeSeconds)}`, level: 'ok' });
+  }
+  if (auth === 'off') {
+    // With the bridge on, an open port also lets anyone queue work for Claude Code.
+    services.push({
+      id: 'password',
+      label: 'No password set',
+      detail: bridge?.enabled
+        ? 'Anyone who can reach this port can send tasks to your agents. Set OPS_PASSWORD.'
+        : 'Anyone who can reach this port can open the console. Set OPS_PASSWORD.',
+      level: bridge?.enabled ? 'bad' : 'warn',
+    });
   }
   const failing = Object.entries(collectors).filter(([, s]) => s?.error);
   services.push(failing.length

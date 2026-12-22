@@ -12,12 +12,36 @@
 const SHELL_TOOLS = new Set(['Bash', 'run_shell_command', 'shell', 'exec_command', 'local_shell']);
 const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'write_file', 'replace', 'edit', 'apply_patch']);
 const ASK_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode', 'ask_user']);
+// Subagents run for as long as their work takes; nothing about them being
+// quiet means a prompt is waiting.
+const AGENT_TOOLS = new Set(['Task', 'Agent', 'Workflow']);
+const MIN = 60_000;
+
+/**
+ * How long a tool call can go without a result before "it's waiting on a
+ * permission prompt" is the likelier story than "it's still running".
+ * Claude Code ends a Bash call at its timeout (2 minutes unless the call says
+ * otherwise), so only silence past that is suspicious.
+ */
+export function quietLimitMs(ev, base = 2 * MIN) {
+  if (ev.awaiting) return base; // Gemini CLI says so itself
+  if (AGENT_TOOLS.has(ev.tool)) return Infinity;
+  if (ev.tool === 'Bash') return Math.max(base, Number(ev.input?.timeout) || 2 * MIN) + MIN;
+  if (SHELL_TOOLS.has(ev.tool)) return 15 * MIN;
+  if (/^mcp__/.test(ev.tool || '')) return 10 * MIN;
+  return base;
+}
+const AGENT_BUSY_MS = 60 * MIN;
+
 const KEY_COMMAND = /\b(git\s+push|gh\s+pr\s+(create|merge)|git\s+tag|npm\s+publish|docker\s+push|deploy)\b/;
 
 const ASK_PATTERNS = [
   /\b(should I|shall I|would you like|do you want|want me to|which (option|one|approach|do you)|please (confirm|choose|pick|review|approve|decide)|your call|waiting (for|on) (you|your)|need(s)? your (input|decision|approval|go-ahead)|before I (proceed|continue|go ahead)|can you (confirm|check|provide|share))\b/i,
-  /^\s*(\*\*)?(option\s+)?[A-D][).:]\s+\S/im,
 ];
+// Two choices in a row (A and B), so one stray "C: drive cleaned" isn't a question.
+const CHOICE = (letter) => new RegExp(`^\\s*(?:[-*]\\s*)?(\\*\\*)?(option\\s+)?${letter}[).:](\\*\\*)?\\s+\\S`, 'im');
+const CHOICE_A = CHOICE('A');
+const CHOICE_B = CHOICE('B');
 const POLITE_CLOSERS = /\b(let me know if (you|there)|feel free to|happy to help)\b[^?]*\??\s*$/i;
 
 export function looksLikeAsk(text = '') {
@@ -26,6 +50,8 @@ export function looksLikeAsk(text = '') {
   const lastLines = tail.split('\n').slice(-6).join('\n');
   const endsWithQuestion = /\?\s*(\**)?\s*$/.test(lastLines) || /\?\s*\n/.test(lastLines);
   if (ASK_PATTERNS.some((re) => re.test(tail))) return true;
+  const recent = text.trim().slice(-2500);
+  if (CHOICE_B.test(recent) && CHOICE_A.test(recent)) return true;
   if (endsWithQuestion && !POLITE_CLOSERS.test(lastLines)) return true;
   return false;
 }
@@ -87,10 +113,14 @@ export function classifySession(events, opts = {}) {
   const now = opts.now ?? Date.now();
   const lastTs = Math.max(opts.lastModified || 0, ...events.map((e) => Date.parse(e.ts) || 0));
   const quietMs = now - lastTs;
-  const working = quietMs < (opts.workingMinutes ?? 3) * 60_000;
   const stalledMs = (opts.idleMinutes ?? 2) * 60_000;
 
   const results = new Map(events.filter((e) => e.type === 'result').map((e) => [e.toolUseId, e]));
+  // Quiet because a command or subagent is still running counts as working.
+  const last = events.at(-1);
+  const running = last?.type === 'tool' && !results.has(last.id) && !ASK_TOOLS.has(last.tool) && !last.awaiting;
+  const busyMs = running ? Math.min(quietLimitMs(last, stalledMs), AGENT_BUSY_MS) : 0;
+  const working = quietMs < Math.max((opts.workingMinutes ?? 3) * 60_000, busyMs);
 
   // The last assistant text of each turn is its summary. A closed turn (one
   // followed by your next message) always has one. The open turn's last text
@@ -139,7 +169,7 @@ export function classifySession(events, opts = {}) {
     if (lastEvent.type === 'tool' && !results.has(lastEvent.id)) {
       if (ASK_TOOLS.has(lastEvent.tool)) {
         needsYou = { reason: lastEvent.tool === 'ExitPlanMode' ? 'Plan waiting for approval' : 'Asked you a question', text: clip(askText(lastEvent), 4000) };
-      } else if (quietMs > stalledMs) {
+      } else if (quietMs > quietLimitMs(lastEvent, stalledMs)) {
         needsYou = { reason: 'Possibly waiting on a permission prompt', text: describeTool(lastEvent) };
       }
     } else if (lastEvent.type === 'text' && lastEvent.role === 'assistant' && !working && looksLikeAsk(lastEvent.text)) {

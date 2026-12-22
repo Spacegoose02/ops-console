@@ -7,6 +7,8 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { buildWatchers } from './watchers/index.mjs';
 import { buildFocus, knownRepos } from './focus/index.mjs';
+import { createMcp } from './mcp/index.mjs';
+import { stalledTasks } from './inbox/index.mjs';
 
 const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public');
 const VERSION = JSON.parse(
@@ -29,10 +31,39 @@ const TYPES = {
 // the manifest/icons so iOS can install the PWA from the login screen).
 const PUBLIC_PATHS = new Set(['/login', '/login.js', '/api/health', '/styles.css', '/manifest.webmanifest', '/favicon.svg']);
 
-export function createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, inbox, handoffs, alertsTick, layout, sync, insights, local, knowledge }) {
+export function createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, inbox, handoffs, alertsTick, layout, sync, insights, local, knowledge, backups }) {
   const refreshCooldownMs = 30_000;
   let lastManualRefresh = 0;
   let bridgeSeenAt = null;
+
+  // Every source the focus page and the MCP get_repo_status tool draw on.
+  function focusSources() {
+    const st = scheduler.state || {};
+    return {
+      github: st.github?.data || null,
+      feed: feed ? feed.view(st.feed?.data) || { sessions: [], needsYou: [] } : null,
+      calls: calls ? calls.list() : null,
+      docket: docket ? docket.list() : null,
+      inbox: inbox ? inbox.list() : null,
+      handoffs: handoffs ? handoffs.query({ limit: 500 }).items : null,
+      decisions: knowledge ? knowledge.decisions.list({ limit: 2000 }).items : null,
+      docs: knowledge ? knowledge.docs.overview().repos : null,
+      sync: sync && st.sync?.data?.configured ? st.sync.data : null,
+    };
+  }
+  const mcp = createMcp({
+    version: VERSION,
+    calls,
+    docket,
+    inbox,
+    knowledge,
+    focus(repo) {
+      const src = focusSources();
+      if (repo) return buildFocus(repo.slice(0, 300), src);
+      const ci = new Map((src.github?.repos || []).map((r) => [r.name?.toLowerCase(), r]));
+      return { repos: knownRepos(src).map((r) => ({ name: r.name, lastActivity: r.lastActivity, ci: ci.get(r.key)?.ci?.state || null, openPulls: ci.get(r.key)?.pulls?.length ?? null })) };
+    },
+  });
 
   // Agents you can send Inbox tasks to, and how each one gets them.
   function inboxAgents() {
@@ -58,19 +89,22 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
       health: scheduler.state?.health?.data || null,
       alerts: alerts ? { devices: alerts.devices.length, held: alerts.held, lastTickAt: alertsTick?.at || null } : null,
       bridge: calls ? { enabled: Boolean(config.bridge?.token), lastSeenAt: bridgeSeenAt } : null,
+      auth: auth.enabled ? 'on' : 'off',
       consoleInfo: { port: config.port, version: VERSION, uptimeSeconds: Math.round(process.uptime()) },
       thresholds: config.watchers,
     });
   }
 
+  const peer = (req) => String(req.socket.remoteAddress || 'unknown').replace(/^::ffff:/, '');
   function clientIp(req) {
-    if (config.trustProxy) {
+    // TRUSTED_PROXIES names the addresses whose headers count; empty = any.
+    if (config.trustProxy && (!config.trustedProxies?.length || config.trustedProxies.includes(peer(req)))) {
       const cf = req.headers['cf-connecting-ip'];
       if (cf) return String(cf);
       const xff = req.headers['x-forwarded-for'];
       if (xff) return String(xff).split(',')[0].trim();
     }
-    return req.socket.remoteAddress || 'unknown';
+    return peer(req);
   }
   const isHttps = (req) =>
     config.trustProxy ? req.headers['x-forwarded-proto'] === 'https' : Boolean(req.socket.encrypted);
@@ -129,12 +163,13 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
     const p = url.pathname;
     if (!config.bridge?.token || !calls) return send(res, 404, { error: 'bridge disabled (set BRIDGE_TOKEN)' });
     const ip = clientIp(req);
-    if (auth.throttled(ip)) return send(res, 429, { error: 'too many attempts' });
+    if (auth.throttled(ip, peer(req))) return send(res, 429, { error: 'too many attempts' });
     if (!bridgeAuthed(req)) {
-      auth.recordFailure(ip);
+      auth.recordFailure(ip, peer(req));
       return send(res, 401, { error: 'bad bridge token' });
     }
     bridgeSeenAt = new Date().toISOString();
+    if (p === '/mcp') return mcp.handle(req, res, { send, readJson });
     if (p === '/api/bridge/ping') return send(res, 200, { ok: true, version: VERSION });
     // Agent Inboxes. The Claude Code hook claims on every turn end; other
     // agents (or your own scripts) can poll GET and claim/report the same way.
@@ -183,6 +218,11 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
         return send(res, 200, await docket.add(body, { type: 'agent', agent: String(body.agent || '').slice(0, 60) || null }));
       }
     }
+    m = p.match(/^\/api\/bridge\/docket\/(d_[a-f0-9]+)$/);
+    if (m && docket && req.method === 'PATCH') {
+      const { status, notes } = await readJson(req, 64 * 1024);
+      return send(res, 200, await docket.update(m[1], { ...(status !== undefined ? { status } : {}), ...(notes !== undefined ? { notes } : {}) }));
+    }
     return send(res, 404, { error: 'not found' });
   }
 
@@ -215,6 +255,10 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
   async function handle(req, res) {
     const url = new URL(req.url, 'http://localhost');
     const p = url.pathname;
+    if (config.allowedHosts?.length && p !== '/api/health') {
+      const host = String(req.headers.host || '').toLowerCase().replace(/:\d+$/, '');
+      if (!config.allowedHosts.includes(host)) return send(res, 421, { error: 'unknown host (see ALLOWED_HOSTS)' });
+    }
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -228,20 +272,20 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
     if (p === '/login' && req.method === 'POST') {
       if (!auth.enabled) return send(res, 302, '', { Location: '/' });
       const ip = clientIp(req);
-      if (auth.throttled(ip)) return send(res, 302, '', { Location: '/login?e=locked' });
+      if (auth.throttled(ip, peer(req))) return send(res, 302, '', { Location: '/login?e=locked' });
       const form = new URLSearchParams(await readBody(req));
       if (auth.checkPassword(form.get('password'))) {
-        auth.recordSuccess(ip);
+        auth.recordSuccess(ip, peer(req));
         return send(res, 302, '', { Location: '/', 'Set-Cookie': auth.cookieHeader(auth.issue(), isHttps(req)) });
       }
-      auth.recordFailure(ip);
+      auth.recordFailure(ip, peer(req));
       return send(res, 302, '', { Location: '/login?e=bad' });
     }
     if (p === '/logout') {
       return send(res, 302, '', { Location: auth.enabled ? '/login' : '/', 'Set-Cookie': auth.cookieHeader('', isHttps(req)) });
     }
 
-    if (p.startsWith('/api/bridge/')) return handleBridge(req, res, url);
+    if (p.startsWith('/api/bridge/') || p === '/mcp') return handleBridge(req, res, url);
 
     if (!auth.isAuthed(req) && !PUBLIC_PATHS.has(p) && !p.startsWith('/icons/')) {
       if (p.startsWith('/api/')) return send(res, 401, { error: 'unauthorized' });
@@ -264,6 +308,11 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
         watchers: await watchers(),
         knowledge: knowledge ? knowledge.summary() : null,
       });
+    }
+
+    // Decisions, Docket, Inbox and the rest of what only the console knows.
+    if (backups && p === '/api/backup' && req.method === 'GET') {
+      return send(res, 200, await backups.build(), { 'Content-Disposition': `attachment; filename="${backups.fileName()}"` });
     }
 
     if (p === '/api/refresh' && req.method === 'POST') {
@@ -296,19 +345,7 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
 
     // One repository's slice of everything: #repo/<name>.
     if (p === '/api/focus' && req.method === 'GET') {
-      const st = scheduler.state || {};
-      const v = feed ? feed.view(st.feed?.data) || { sessions: [], needsYou: [] } : null;
-      const src = {
-        github: st.github?.data || null,
-        feed: v,
-        calls: calls ? calls.list() : null,
-        docket: docket ? docket.list() : null,
-        inbox: inbox ? inbox.list() : null,
-        handoffs: handoffs ? handoffs.query({ limit: 500 }).items : null,
-        decisions: knowledge ? knowledge.decisions.list({ limit: 2000 }).items : null,
-        docs: knowledge ? knowledge.docs.overview().repos : null,
-        sync: sync && st.sync?.data?.configured ? st.sync.data : null,
-      };
+      const src = focusSources();
       const repo = (url.searchParams.get('repo') || '').slice(0, 300);
       if (!repo) return send(res, 200, { repos: knownRepos(src) });
       const out = buildFocus(repo, src);
@@ -402,7 +439,8 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
     // Agent Inboxes
     if (inbox && p === '/api/inbox') {
       if (req.method === 'GET') {
-        return send(res, 200, { tasks: inbox.list(), agents: inboxAgents(), summary: inbox.summary(), bridge: Boolean(config.bridge?.token) });
+        const stuck = stalledTasks(inbox.list(), feed?.view(scheduler.state?.feed?.data)?.sessions, { minutes: config.watchers?.stuckMinutes });
+        return send(res, 200, { tasks: inbox.list().map((t) => (stuck[t.id] ? { ...t, stuck: stuck[t.id] } : t)), agents: inboxAgents(), summary: inbox.summary(), bridge: Boolean(config.bridge?.token) });
       }
       if (req.method === 'POST') return send(res, 200, await inbox.add(await readJson(req, 64 * 1024), { agents: inboxAgents() }));
     }

@@ -22,6 +22,7 @@ let timer = null;
 let copyBox = null; // { answer, agentName, project } after a non-live answer
 const drafts = {}; // call id -> typed text, kept across re-renders
 const openReply = new Set();
+const picks = {}; // call id -> [labels picked per question], for question forms
 
 function setBadge(n) {
   const b = $('#calls-badge');
@@ -63,11 +64,26 @@ const stale = (c) => !c.live && isStale(c.createdAt);
 
 const KIND = { question: 'Question', plan: 'Plan', permission: 'Permission' };
 
+// AskUserQuestion with several questions, or a pick-many one: pick per
+// question, then send them together.
+const hasForm = (c) => c.questions?.length > 1 || c.questions?.some((q) => q.multiSelect);
+function questionForm(c) {
+  const mine = picks[c.id] || [];
+  const ready = c.questions.every((q, i) => mine[i]?.length);
+  return `<div class="qform">${c.questions.map((q, i) => `
+    <div class="qform-q" role="group" aria-label="${esc(q.question)}">
+      <div class="pii"><b>${esc(q.question)}</b>${q.multiSelect ? ' <span class="muted">pick any</span>' : ''}</div>
+      <div class="options">${q.options.map((o, k) => `<button class="btn opt" aria-pressed="${Boolean(mine[i]?.includes(o.label))}" data-pick="${esc(c.id)}" data-q="${i}" data-o="${k}" title="${esc(o.description)}">${esc(o.label)}</button>`).join('')}</div>
+    </div>`).join('')}
+    <button class="btn primary" data-answers="${esc(c.id)}" ${ready ? '' : 'disabled'}>Send answers</button>
+  </div>`;
+}
+
 function callCard(c) {
   // A feed permission prompt can't be answered remotely: say so plainly.
   const terminalOnly = c.kind === 'permission' && !c.live;
   const options = (c.options || []).map((o) => `
-    <button class="btn opt ${o.behavior === 'deny' ? '' : 'primary'}" data-call="${esc(c.id)}" data-option="${esc(o.key)}" title="${esc(o.answer)}">${esc(o.label)}</button>`).join('');
+    <button class="btn opt ${o.behavior === 'deny' || o.always ? '' : 'primary'}" data-call="${esc(c.id)}" data-option="${esc(o.key)}" title="${esc(o.answer)}">${esc(o.label)}</button>`).join('');
   const replyOpen = openReply.has(c.id);
   return `
     <div class="card call ${c.live ? 'live' : 'attention'}${stale(c) ? ' stale' : ''}">
@@ -79,7 +95,7 @@ function callCard(c) {
         </span>
       </div>
       <div class="reason">${esc(KIND[c.kind] || '')}${c.reason ? ` · ${esc(c.reason)}` : ''}</div>
-      <div class="msg clamp pii" data-expand>${esc(c.text)}</div>
+      ${hasForm(c) ? questionForm(c) : `<div class="msg clamp pii" data-expand>${esc(c.text)}</div>`}
       ${terminalOnly ? '<div class="muted">Approve this one at the terminal. Add the PermissionRequest hook to answer these from here.</div>' : ''}
       ${options ? `<div class="options">${options}</div>` : ''}
       ${replyOpen ? `
@@ -88,7 +104,7 @@ function callCard(c) {
           <button class="btn primary" data-send="${esc(c.id)}">Send</button>
         </div>` : ''}
       <div class="card-actions call-actions">
-        ${terminalOnly ? '' : `<button class="btn ghost small" data-reply="${esc(c.id)}">${replyOpen ? 'Hide reply' : 'Reply…'}</button>`}
+        ${terminalOnly || hasForm(c) ? '' : `<button class="btn ghost small" data-reply="${esc(c.id)}">${replyOpen ? 'Hide reply' : 'Reply…'}</button>`}
         <button class="btn ghost small" data-defer="${esc(c.id)}" title="Add to the Docket and let the agent stop">Later</button>
         <button class="btn ghost small" data-dismiss="${esc(c.id)}">${terminalOnly ? 'Handled' : 'Dismiss'}</button>
         ${c.sessionKey ? `<a class="link session-link" href="#feed" data-session="${esc(c.sessionKey)}">Session →</a>` : ''}
@@ -100,6 +116,7 @@ const OUTCOME = {
   answered: (c) => (c.delivery === 'live' ? (c.delivered ? 'sent to agent' : 'sending…') : 'answered · pasted by you'),
   deferred: () => 'moved to Docket',
   dismissed: () => 'dismissed',
+  closed: () => 'settled at the terminal',
   superseded: () => 'replaced by a newer question',
 };
 
@@ -140,6 +157,7 @@ async function act(btn, id, body, call) {
   try {
     const out = await resolve(id, body);
     delete drafts[id];
+    delete picks[id];
     openReply.delete(id);
     if (out.status === 'answered' && out.delivery !== 'live') {
       copyBox = { answer: out.answer, agentName: out.agentName, project: out.project };
@@ -165,6 +183,22 @@ $('#view-calls').addEventListener('click', async (e) => {
   const card = t.closest('.call');
   const opt = t.closest('[data-option]');
   if (opt) return act(opt, opt.dataset.call, { action: 'answer', option: opt.dataset.option, text: drafts[opt.dataset.call] || '' }, card);
+  const pick = t.closest('[data-pick]');
+  if (pick) {
+    const c = data.open.find((x) => x.id === pick.dataset.pick);
+    const i = Number(pick.dataset.q);
+    const q = c?.questions?.[i];
+    if (!q) return;
+    const label = q.options[Number(pick.dataset.o)].label;
+    const mine = (picks[c.id] ||= []);
+    const had = mine[i] || [];
+    mine[i] = had.includes(label) ? had.filter((x) => x !== label) : q.multiSelect ? [...had, label] : [label];
+    render();
+    document.querySelector(`[data-pick="${CSS.escape(c.id)}"][data-q="${i}"][data-o="${pick.dataset.o}"]`)?.focus();
+    return;
+  }
+  const all = t.closest('[data-answers]');
+  if (all) return act(all, all.dataset.answers, { action: 'answer', answers: picks[all.dataset.answers] }, card);
   const send = t.closest('[data-send]');
   if (send) return act(send, send.dataset.send, { action: 'answer', text: drafts[send.dataset.send] || '' }, card);
   const reply = t.closest('[data-reply]');

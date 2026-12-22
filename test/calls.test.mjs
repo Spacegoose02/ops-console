@@ -278,3 +278,87 @@ test('hook (Antigravity): Stop continues with your answer; ask_question gets it 
   // Other tools pass straight through.
   assert.deepEqual(JSON.parse((await runHook({ ...ag, hookEventName: 'PreToolUse', toolCall: { name: 'run_command', args: {} } })).stdout), {});
 });
+
+test('options: paths and prose are not choices; numbered lists and either/or are', () => {
+  assert.deepEqual(parseOptions('Paths:\nC:\\Code\\a\nD:\\Backup\\b\nShould I continue?').map((o) => o.label), ['Yes', 'No']);
+  assert.deepEqual(parseOptions('C: 40 GB free\nD: 10 GB free'), []);
+  assert.deepEqual(parseOptions('Which one?\n1. SQLite\n2. Postgres').map((o) => o.answer), ['1) SQLite', '2) Postgres']);
+  assert.deepEqual(parseOptions('1. Fixed login\n2. Added tests\n\nShould I open the PR?').map((o) => o.label), ['Yes', 'No'], 'a report is not a menu');
+  assert.deepEqual(parseOptions('Should I merge now or wait for review?').map((o) => o.label), ['Merge now', 'Wait for review']);
+  assert.deepEqual(parseOptions('Should I merge it or not?').map((o) => o.label), ['Yes', 'No']);
+});
+
+test('one session can hold several permission prompts; a finished turn closes them', async () => {
+  const c = createCalls({ store: await tmpStore() });
+  const ask = (command) => c.register({ hook_event_name: 'PermissionRequest', session_id: 'S', tool_name: 'Bash', tool_input: { command } });
+  const a = await ask('npm test');
+  await ask('npm run lint');
+  assert.equal(c.list().open.length, 2);
+  await c.resolve(a.id, { option: 'allow' });
+  assert.equal((await c.poll(a.id, 10)).behavior, 'allow');
+  await c.register({ hook_event_name: 'Stop', session_id: 'S', last_assistant_message: 'All done.' });
+  assert.equal(c.list().open.length, 0);
+  assert.equal(c.list().recent[0].status, 'closed');
+});
+
+test('a call you answered at the terminal closes once the transcript moves on', async () => {
+  const c = createCalls({ store: await tmpStore() });
+  const { id } = await c.register({ hook_event_name: 'Stop', session_id: 'S', last_assistant_message: 'Should I merge?' });
+  const later = new Date(Date.now() + 60_000).toISOString();
+  const view = { sessions: [{ sessionId: 'S', entries: [{ category: 'prompt', ts: later }] }] };
+  assert.equal(await c.reconcile(view), 0, 'still held by the hook');
+  await c.release(id);
+  assert.equal(await c.reconcile({ sessions: [{ sessionId: 'S', entries: [{ category: 'needs-you', ts: later }] }] }), 0);
+  assert.equal(await c.reconcile(view), 1);
+  assert.equal(c.list().open.length, 0);
+});
+
+test('docket: arrows step past items in other sections', async () => {
+  const d = createDocket(await tmpStore());
+  await d.add({ title: 'A' });
+  const b = await d.add({ title: 'B' });
+  const c = await d.add({ title: 'C' });
+  await d.update(b.id, { status: 'done' });
+  const todo = () => d.list().filter((i) => i.status === 'todo').map((i) => i.title);
+  await d.update(c.id, { move: 'up' });
+  assert.deepEqual(todo(), ['C', 'A']);
+  await d.update(c.id, { move: 'up' });
+  assert.deepEqual(todo(), ['C', 'A'], 'already first');
+  await d.update(c.id, { move: 'down' });
+  assert.deepEqual(todo(), ['A', 'C']);
+});
+
+test('hook: plan approval sends the plan back; Always allow saves only the suggested allow rules', async () => {
+  const input = { plan: '1. do it', planFilePath: '/p.md' };
+  const plan = runHook({ hook_event_name: 'PermissionRequest', session_id: 'P1', tool_name: 'ExitPlanMode', tool_input: input });
+  const c = await waitForCall((x) => x.sessionId === 'P1');
+  await fetch(`${base}/api/calls/${c.id}`, json('POST', { option: 'approve' }));
+  assert.deepEqual(JSON.parse((await plan).stdout).hookSpecificOutput.decision, { behavior: 'allow', updatedInput: input });
+
+  const rule = { type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'npm test' }], behavior: 'allow', destination: 'localSettings' };
+  const run = runHook({ hook_event_name: 'PermissionRequest', session_id: 'P2', tool_name: 'Bash', tool_input: { command: 'npm test' }, permission_suggestions: [rule, { type: 'setMode', mode: 'bypassPermissions', destination: 'session' }] });
+  const c2 = await waitForCall((x) => x.sessionId === 'P2');
+  assert.deepEqual(c2.options.map((o) => o.label), ['Allow', 'Deny', 'Always allow Bash(npm test)']);
+  await fetch(`${base}/api/calls/${c2.id}`, json('POST', { option: 'always' }));
+  assert.deepEqual(JSON.parse((await run).stdout).hookSpecificOutput.decision, { behavior: 'allow', updatedPermissions: [rule] });
+});
+
+test('hook: AskUserQuestion is answered with exact labels, one question or several', async () => {
+  const q1 = { question: 'Which DB?', header: 'DB', multiSelect: false, options: [{ label: '**SQLite**', description: 'file' }, { label: 'Postgres', description: 'server' }] };
+  const q2 = { question: 'Which extras?', header: 'Extras', multiSelect: true, options: [{ label: 'Tests' }, { label: 'Docs' }] };
+  const one = runHook({ hook_event_name: 'PreToolUse', session_id: 'Q1', tool_name: 'AskUserQuestion', tool_input: { questions: [q1] } });
+  const c = await waitForCall((x) => x.sessionId === 'Q1');
+  await fetch(`${base}/api/calls/${c.id}`, json('POST', { option: 'A' }));
+  assert.deepEqual(JSON.parse((await one).stdout).hookSpecificOutput, {
+    hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { questions: [q1], answers: { 'Which DB?': '**SQLite**' } },
+  });
+
+  const two = runHook({ hook_event_name: 'PreToolUse', session_id: 'Q2', tool_name: 'AskUserQuestion', tool_input: { questions: [q1, q2] } });
+  const c2 = await waitForCall((x) => x.sessionId === 'Q2');
+  assert.deepEqual(c2.options, []);
+  assert.equal((await fetch(`${base}/api/calls/${c2.id}`, json('POST', { answers: [['Postgres'], []] }))).status, 400, 'every question needs an answer');
+  await fetch(`${base}/api/calls/${c2.id}`, json('POST', { answers: [['Postgres'], ['Tests', 'Docs']] }));
+  assert.deepEqual(JSON.parse((await two).stdout).hookSpecificOutput.updatedInput.answers, { 'Which DB?': 'Postgres', 'Which extras?': 'Tests, Docs' });
+
+  assert.equal((await runHook({ hook_event_name: 'PreToolUse', session_id: 'Q3', tool_name: 'Bash', tool_input: {} })).stdout, '');
+});

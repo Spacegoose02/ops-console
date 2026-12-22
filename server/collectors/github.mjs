@@ -10,22 +10,38 @@ export function matchesExclude(fullName, patterns) {
   });
 }
 
+const FAILED = new Set(['failure', 'timed_out', 'startup_failure']);
+const STALE_WORKFLOW_MS = 14 * 86400_000;
+
+/**
+ * One state for the branch from its recent runs, newest first. Each workflow
+ * counts through its newest run, so a passing deploy can't hide failing tests.
+ * A workflow that hasn't run for two weeks while others did is ignored (it was
+ * probably removed or renamed).
+ */
 export function ciState(runs) {
   if (!runs || runs.length === 0) return { state: 'none' };
-  const latest = runs[0];
-  const lastDone = runs.find((r) => r.status === 'completed');
-  let state;
-  if (latest.status !== 'completed') state = 'running';
-  else if (latest.conclusion === 'success') state = 'passing';
-  else if (['failure', 'timed_out', 'startup_failure'].includes(latest.conclusion)) state = 'failing';
-  else state = latest.conclusion || 'unknown'; // cancelled, skipped, neutral...
+  const newestAt = Date.parse(runs[0].updated_at) || 0;
+  const latest = new Map();
+  for (const r of runs) {
+    const id = r.workflow_id ?? r.name ?? '';
+    if (latest.has(id)) continue;
+    if (newestAt && newestAt - (Date.parse(r.updated_at) || newestAt) > STALE_WORKFLOW_MS) continue;
+    latest.set(id, r);
+  }
+  const list = [...latest.values()];
+  const failing = list.filter((r) => r.status === 'completed' && FAILED.has(r.conclusion));
+  const running = list.find((r) => r.status !== 'completed');
+  const passing = list.find((r) => r.status === 'completed' && r.conclusion === 'success');
+  const shown = failing[0] || running || passing || list[0];
+  const state = failing.length ? 'failing' : running ? 'running' : passing ? 'passing' : shown.conclusion || 'unknown';
   return {
     state,
-    name: latest.name,
-    event: latest.event,
-    url: latest.html_url,
-    updatedAt: latest.updated_at,
-    lastConclusion: lastDone?.conclusion ?? null,
+    name: failing.length > 1 ? failing.map((r) => r.name).join(', ') : shown.name,
+    event: shown.event,
+    url: shown.html_url,
+    updatedAt: shown.updated_at,
+    lastConclusion: runs.find((r) => r.status === 'completed')?.conclusion ?? null,
   };
 }
 
@@ -136,7 +152,7 @@ export function createGitHubCollector(config, { fetchImpl, log = console, client
 
     try {
       const { data, status } = await client.get(
-        `/repos/${full}/actions/runs?branch=${encodeURIComponent(repo.default_branch)}&per_page=5`,
+        `/repos/${full}/actions/runs?branch=${encodeURIComponent(repo.default_branch)}&per_page=30`,
         { allow: [404, 403] },
       );
       out.ci = status === 200 ? ciState(data?.workflow_runs) : { state: 'none' };

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { createInbox } from '../server/inbox/index.mjs';
+import { createInbox, stalledTasks } from '../server/inbox/index.mjs';
 import { createHandoffs, dayOf } from '../server/handoffs/index.mjs';
 import { buildWatchers } from '../server/watchers/index.mjs';
 import { createLayout } from '../server/lib/layout.mjs';
@@ -247,4 +247,15 @@ test('hook: a turn end with no question picks up the next Claude task, the next 
   assert.equal(done.status, 'done');
   assert.equal(done.result, 'Migrations applied: 3 tables.');
   assert.match(JSON.parse(next.stdout).reason, /Another/);
+});
+
+test('a task whose session went silent is flagged as stuck', () => {
+  const now = Date.now();
+  const ago = (m) => new Date(now - m * 60_000).toISOString();
+  const t = (id, sessionId, m) => ({ id, agent: 'claude', status: 'delivered', delivery: 'bridge', deliveredAt: ago(m), deliveredTo: { sessionId } });
+  const s = (sessionId, status, m) => ({ sessionId, agentId: 'claude', status, lastActivity: ago(m) });
+  const tasks = [t('dead', 'a', 60), t('busy', 'b', 60), t('asks', 'c', 60), t('gone', 'z', 90), t('new', 'y', 5)];
+  const out = stalledTasks(tasks, [s('a', 'idle', 40), s('b', 'working', 40), s('c', 'needs-you', 40)], { now });
+  assert.deepEqual(Object.keys(out).sort(), ['dead', 'gone']);
+  assert.deepEqual(stalledTasks(tasks, [], { now }), {});
 });

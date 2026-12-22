@@ -19,7 +19,7 @@ The **Feed** tab reads recent session transcripts from every agent that supports
 
 | Category | What lands there |
 | --- | --- |
-| **Needs you** | The agent ended its turn with a question or A/B/C options, called `AskUserQuestion`, has a plan waiting (`ExitPlanMode`), or stopped on a tool call with no result for 2+ minutes (usually a permission prompt). |
+| **Needs you** | The agent ended its turn with a question or A/B/C options, called `AskUserQuestion`, has a plan waiting (`ExitPlanMode`), or stopped on a tool call for longer than it should take (usually a permission prompt). Shell commands get their own timeout plus a minute, and a running subagent never counts. |
 | **Key updates** | The last message of each turn, which is the agent's own summary, plus PRs opened, `git push`, deploys and errors. |
 | **Commands** | Shell commands it ran, with a short output preview. |
 | **Routine** | Mid-turn narration, file reads and edits. It's hidden by default. |
@@ -95,6 +95,9 @@ Below 600px wide the header shrinks to one row (the live pill becomes a dot and 
     ],
     "PermissionRequest": [
       { "matcher": "Bash|ExitPlanMode", "hooks": [{ "type": "command", "command": "node ~/.claude/ops-hook.mjs", "timeout": 120 }] }
+    ],
+    "PreToolUse": [
+      { "matcher": "AskUserQuestion", "hooks": [{ "type": "command", "command": "node ~/.claude/ops-hook.mjs", "timeout": 120 }] }
     ]
   }
 }
@@ -104,6 +107,9 @@ How it behaves:
 
 - **Stop** fires when Claude ends its turn. If the last message isn't a question, the hook exits at once. If it is, the call shows up as **live** and the hook waits up to `OPS_WAIT_SECONDS` (default 540) for your tap, then hands your answer back as the next instruction.
 - **PermissionRequest** is optional. It sends the matched prompts to your phone for up to `OPS_PERMISSION_WAIT` seconds (default 90). While it waits, the prompt doesn't show in the terminal, so keep the matcher narrow or leave this hook out if you mostly sit at the desk.
+  When Claude Code suggests a rule for the command, an **Always allow** button saves that rule as well.
+- **PreToolUse on `AskUserQuestion`** sends Claude's multiple-choice questions to your phone for up to `OPS_PERMISSION_WAIT` seconds. One question gets one-tap buttons; several, or a pick-many one, get a small form. Unanswered, the question shows in the terminal as usual.
+- A call you answer at the terminal instead closes by itself once the session moves on.
 - If the console is unreachable, the call is dismissed, or the wait runs out, the hook exits quietly and Claude Code behaves exactly as if it weren't installed. The call then stays in Calls as triage.
 
 ### Answer Antigravity from Calls
@@ -135,7 +141,25 @@ On Windows, write the full path (`C:/Users/<you>/.claude/ops-hook.mjs`). Set `ti
 - **PreToolUse on `ask_question`** sends Antigravity's multiple-choice questions to your phone for up to `OPS_PERMISSION_WAIT` seconds. Your tap answers it (the tool call is skipped and the agent gets your answer instead). If you don't answer, the question shows in Antigravity as usual.
 - Like the Claude Code hook, anything unexpected (console unreachable, dismissed, timed out) lets Antigravity carry on as if the hook weren't there.
 
-Agents can also queue work with the same token: `POST /api/bridge/docket` with `{"title": "...", "project": "...", "agent": "..."}`, and read the queue with `GET /api/bridge/docket?status=todo`.
+### Give agents the console as a tool (MCP)
+
+With `BRIDGE_TOKEN` set, the console is an MCP server at `/mcp`. Add it to Claude Code once, for every project:
+
+```sh
+claude mcp add --transport http --scope user ops http://192.168.1.10:4173/mcp --header "Authorization: Bearer <BRIDGE_TOKEN>"
+```
+
+| Tools | What they do |
+| --- | --- |
+| `ask_user`, `wait_for_answer` | Ask you a question with fixed options. It lands in Calls and on your phone as a live call, and the agent waits up to 5 minutes by default (30 at most). |
+| `search_knowledge`, `read_doc`, `list_decisions`, `log_decision` | Search and read what you already decided and documented, and record new decisions. |
+| `get_repo_status` | CI, pull requests, unmerged branches, open questions and sessions for one repo. |
+| `list_docket`, `add_docket_item`, `update_docket_item` | Read the Docket, add to it, and move items to doing or done. |
+| `list_tasks`, `claim_task`, `report_task` | Work an Agent Inbox without the hook. |
+
+Anyone with the token can read your decisions and every doc the console indexes, including those from private repos, so treat it like a password. Past agent chats are not exposed.
+
+Agents can also queue work with the same token: `POST /api/bridge/docket` with `{"title": "...", "project": "...", "agent": "..."}`, read the queue with `GET /api/bridge/docket?status=todo`, and update an item with `PATCH /api/bridge/docket/<id>` and `{"status": "done"}`.
 
 ## Stage 4: Phone alerts & the morning digest
 
@@ -147,7 +171,8 @@ The console pushes alerts to your phone with Web Push, straight from the server 
 | --- | --- |
 | Agent needs you | A new open call: a live question from the hook (sent the moment it arrives), or a Needs-you item the Feed spots. Tapping opens Calls. |
 | Agent finished work | A Feed session goes from working to quiet. The body is the agent's last summary (or the AI summary when that module has one). |
-| CI failing | Default-branch CI on a repo turns red. |
+| Inbox task stuck | The session working on an Inbox task went silent for `WATCH_STUCK_MINUTES` without reporting back. |
+| CI failing | Default-branch CI on a repo turns red. Every workflow counts, and a repo that stays red alerts once. |
 | Watcher or agent down | A collector fails 3 runs in a row or hangs, or an agent adapter goes offline. |
 | Container down / Backup problems / Usage limits | Sent by the container-health and usage modules through the same API. |
 | Disk space | A disk crosses `DISK_WARN_PERCENT`, then again at `DISK_CRIT_PERCENT` (critical is urgent). |
@@ -302,11 +327,24 @@ In Cloudflare Zero Trust → Access → Applications → Add a self-hosted app f
 
 Leave `/api/health` covered too; Unraid's healthcheck calls the container directly, not through Cloudflare.
 
-`OPS_PASSWORD` is an optional second layer inside the app (signed session cookie, 5 wrong tries locks that IP out for 5 minutes). Use it if the port is ever reachable without going through Access.
+`OPS_PASSWORD` is an optional second layer inside the app (signed session cookie, 5 wrong tries locks that IP out for 5 minutes). **Set it if anything on your network can reach the port without going through Access**, which is the case whenever the container publishes the port. Without it, any device on the LAN can open the console and, with the bridge on, send tasks your agents will carry out. The Watchers bar shows **No password set** until you do.
+
+Two optional extras: `TRUSTED_PROXIES` (the address of Nginx Proxy Manager) makes the console ignore client-IP headers from anyone else, and `ALLOWED_HOSTS` makes it answer only to the host names you list, which stops DNS rebinding from web pages. Include the LAN address your hook uses.
 
 ### 5. Install on your phone
 
 Open the URL in Safari (iOS) or Chrome (Android), sign in, then Share → **Add to Home Screen**. On iOS this step is required for phone alerts: turn them on from the Home Screen app, not from a Safari tab (see Stage 4).
+
+## Backups of the console's own data
+
+Decisions, Docket, calls, Inbox, Handoffs and settings exist only in `/data`. Once a day they are written to `/data/backups/ops-console-<date>.json` (newest 14 kept), and **Download backup** on the dashboard's Server panel saves the same file to your device. Keys, tokens and push devices are left out. The daily files sit on the same disk as the data, so keep `appdata` in your normal backups too.
+
+To restore, stop the container and run (it saves what was there first):
+
+```sh
+docker run --rm -v /mnt/user/appdata/ops-console:/data ghcr.io/spacegoose02/ops-console:latest \
+  node server/backup/restore.mjs /data/backups/ops-console-2026-12-22.json
+```
 
 ## Usage meter
 
@@ -458,7 +496,10 @@ All settings are environment variables; see `.env.example` for the full list.
 | `GITHUB_BRANCH_COMPARE_LIMIT` | `15` | Branches compared per repo. Results are cached by commit SHA. |
 | `DISK_PATHS` | `Data=/data` | `Label=/container/path` pairs. Mount host paths read-only. |
 | `DISK_WARN_PERCENT` | `85` | Disk bar turns red above this. |
-| `OPS_PASSWORD` | – | Optional in-app password. |
+| `OPS_PASSWORD` | – | In-app password. Set it if the port is reachable on your network. |
+| `TRUSTED_PROXIES` | any | Proxy addresses whose client-IP headers count. |
+| `ALLOWED_HOSTS` | any | Host names the console answers to, comma separated. |
+| `WATCH_STUCK_MINUTES` | `20` | When an Inbox task whose session went silent is flagged. |
 | `CLAUDE_DIR`, `GEMINI_DIR`, `OLLAMA_URL` | – | Quick agent setup. If `CLAUDE_DIR` / `GEMINI_DIR` are empty, `/agents/claude` and `/agents/gemini` are used when mounted. For more control use `/data/agents.json`. |
 | `FEED_WINDOW_HOURS` | `48` | How far back the Feed looks. |
 | `FEED_TAIL_KB` | `1024` | Max bytes read from the end of each transcript. |

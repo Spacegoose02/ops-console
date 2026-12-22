@@ -92,7 +92,7 @@ export function parseGeminiSession(doc) {
       if (text.trim()) events.push({ ts, id, role: 'assistant', type: 'text', text });
       for (const [j, call] of (m.toolCalls || []).entries()) {
         const callId = call.id || `${id}-t${j}`;
-        events.push({ ts: call.timestamp || ts, id: callId, role: 'assistant', type: 'tool', tool: call.name, input: call.args || {} });
+        events.push({ ts: call.timestamp || ts, id: callId, role: 'assistant', type: 'tool', tool: call.name, input: call.args || {}, ...(call.status === 'awaiting_approval' ? { awaiting: true } : {}) });
         if (call.status && call.status !== 'awaiting_approval') {
           events.push({ ts: call.timestamp || ts, id: `${callId}-r`, role: 'user', type: 'result', toolUseId: callId, isError: call.status === 'error' });
         }

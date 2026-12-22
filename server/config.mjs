@@ -43,6 +43,10 @@ export function loadConfig() {
     sessionSecret: env.SESSION_SECRET || '',
     sessionDays: int(env.SESSION_DAYS, 30),
     trustProxy: bool(env.TRUST_PROXY, true),
+    // Only these proxy addresses may set the client IP headers. Empty = any.
+    trustedProxies: list(env.TRUSTED_PROXIES),
+    // Host names the console answers to ("ops.example.com,192.168.1.10"). Empty = any.
+    allowedHosts: list(env.ALLOWED_HOSTS).map((h) => h.toLowerCase()),
 
     github: {
       token: env.GITHUB_TOKEN || '',
@@ -115,6 +119,8 @@ export function loadConfig() {
       pendingMinutes: Math.max(1, int(env.WATCH_PENDING_OVERDUE_MINUTES, 30)),
       owedMinutes: Math.max(1, int(env.WATCH_OWED_OVERDUE_MINUTES, 120)),
       heldMinutes: Math.max(1, int(env.WATCH_HELD_OVERDUE_MINUTES, 30)),
+      // An Inbox task whose session went silent this long ago is flagged.
+      stuckMinutes: Math.max(5, int(env.WATCH_STUCK_MINUTES, 20)),
     },
 
     // Stage 4: Web Push. Keys are generated into /data/vapid.json on first

@@ -134,3 +134,19 @@ test('feed collector reads both agents and done-marks clear needs-you', async ()
   const summary = feed.collector.summarize(data);
   assert.ok(summary.sessions.every((s) => !s.entries), 'state summary carries no entries');
 });
+
+test('a long command or subagent is work, not a permission prompt', () => {
+  const now = Date.now();
+  const at = (tool, input, minutes, extra = {}) => {
+    const ts = new Date(now - minutes * 60_000).toISOString();
+    return classifySession([{ ts, type: 'tool', role: 'assistant', id: 'x', tool, input, ...extra }], { now, lastModified: Date.parse(ts) });
+  };
+  assert.equal(at('Bash', { command: 'npm run build' }, 2.5).status, 'working');
+  assert.equal(at('Bash', { command: 'npm run build', timeout: 600_000 }, 9).status, 'working');
+  assert.equal(at('Bash', { command: 'npm publish' }, 4).status, 'needs-you');
+  assert.equal(at('Agent', { description: 'research' }, 30).status, 'working');
+  assert.equal(at('Agent', { description: 'research' }, 90).status, 'idle');
+  assert.equal(at('Edit', { file_path: 'a' }, 2.5).status, 'needs-you');
+  assert.equal(at('run_shell_command', { command: 'rm x' }, 2.5, { awaiting: true }).status, 'needs-you');
+  assert.ok(!looksLikeAsk('Cleaned up.\nC: drive has 40 GB free\nAll done.'));
+});

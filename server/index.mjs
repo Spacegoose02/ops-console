@@ -28,6 +28,7 @@ import { githubForge } from './insights/forge-github.mjs';
 import { createLocal } from './insights/local.mjs';
 import { createForgejoSource } from './sources/forgejo.mjs';
 import { createSync } from './sync/index.mjs';
+import { createBackups } from './backup/index.mjs';
 
 const config = loadConfig();
 // Keep the Docker socket's group when dropping root, so the container list
@@ -129,12 +130,17 @@ for (const c of knowledge.collectors) scheduler.register(c);
   const saved = await store.read('calls', { calls: [] });
   await knowledge.decisions.backfill(saved?.calls || []);
 }
+const { version } = JSON.parse(await fs.readFile(new URL('../package.json', import.meta.url), 'utf8'));
+const backups = createBackups(store, { version, timezone: () => notifier.settings.timezone });
+scheduler.register(backups.collector);
 await scheduler.restore();
 scheduler.start();
 
 // Stage 4: phone alerts (watch turns collector changes into notify() calls)
 // and the morning digest. Both run off the notifier's one-minute tick.
-const watch = createWatch({ store, scheduler, calls, feed, notify, config });
+const watch = createWatch({ store, scheduler, calls, feed, inbox, notify, config });
+// Close calls you settled at the terminal before the alert check looks at them.
+scheduler.onUpdate((id, s) => (id === 'feed' && s.data ? calls.reconcile(feed.view(s.data)) : null));
 scheduler.onUpdate((id, s) => watch.onUpdate(id, s));
 calls.onNew(() => watch.onNewCall());
 const digest = createDigest({ store, scheduler, calls, docket, feed, notifier, notify, config });
@@ -146,7 +152,7 @@ notifier.onTick(() => { alertsTick.at = new Date().toISOString(); });
 await watch.prime();
 notifier.start();
 
-const server = createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, inbox, handoffs, alertsTick, layout: createLayout(store), sync, insights, local, knowledge });
+const server = createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, inbox, handoffs, alertsTick, layout: createLayout(store), sync, insights, local, knowledge, backups });
 // The docs index needs the repo list; on a first boot that arrives after the
 // first docs run, so run it again once the GitHub collector has had a go.
 setTimeout(() => { scheduler.run('docs').then(() => scheduler.run('wiki')); }, 90_000).unref();
@@ -156,6 +162,7 @@ server.listen(config.port, config.host, () => {
   console.log(`  github:   ${config.github.token ? 'token set' : 'NO TOKEN (set GITHUB_TOKEN)'}`);
   console.log(`  forgejo:  ${forgejo.configured ? `${config.forgejo.url} (sync ${sync.settings.direction})` : 'off (set FORGEJO_URL and FORGEJO_TOKEN)'}`);
   console.log(`  password: ${auth.enabled ? 'on' : 'off (rely on Cloudflare Access)'}`);
+  if (!auth.enabled && config.bridge.token) console.warn('  WARNING:  no OPS_PASSWORD, so anyone who can reach this port can send tasks to your agents');
   console.log(`  claude:   ${config.agents.claudeDir || `(CLAUDE_DIR empty, will try ${config.agents.claudeDefaultDir})`}`);
   console.log(`  bridge:   ${config.bridge.token ? 'on (Claude Code hook can deliver answers)' : 'off (set BRIDGE_TOKEN to answer agents live)'}`);
   console.log(`  gemini:   ${config.agents.geminiDir || `(GEMINI_DIR empty, will try ${config.agents.geminiDefaultDir})`}`);

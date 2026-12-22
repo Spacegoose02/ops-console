@@ -12,9 +12,12 @@
 // re-alerts old items nor misses changes that happened while it was down.
 // The first time a source is seen, it only records (no alert storm on install).
 
+import { stalledTasks } from '../inbox/index.mjs';
+
 const clip = (t = '', n) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 const oneLine = (t = '') => String(t).replace(/\s+/g, ' ').trim();
 const FAIL_RUNS = 3;
+const SETTLED = new Set(['passing', 'failing', 'none']);
 
 // ---- pure detectors (exported for tests) ----------------------------------
 
@@ -24,7 +27,8 @@ const FAIL_RUNS = 3;
  * to be pasted by hand, so it needs the app anyway.
  */
 export function callActions(c) {
-  const opts = c.options || [];
+  // "Always allow" is left for the app: two buttons fit, and it changes a rule.
+  const opts = (c.options || []).filter((o) => !o.always);
   if (!c.live || !opts.length || opts.length > 2) return {};
   return { call: c.id, actions: opts.map((o) => ({ action: `opt:${o.key}`, title: o.label })) };
 }
@@ -54,7 +58,7 @@ const RANK = { ok: 0, warn: 1, crit: 2 };
 const DOWN = new Set(['offline', 'error']);
 const UP = new Set(['active', 'idle']);
 
-export function createWatch({ store, scheduler, calls, feed, notify, config = {}, log = console }) {
+export function createWatch({ store, scheduler, calls, feed, inbox = null, notify, config = {}, log = console }) {
   let st = { calls: {}, sessions: {}, ci: {}, disks: {}, agents: {}, failures: {}, primed: {} };
   const ready = store.read('notify-watch').then((v) => {
     if (v) st = { ...st, ...v };
@@ -79,9 +83,9 @@ export function createWatch({ store, scheduler, calls, feed, notify, config = {}
         title: `${c.live ? 'Waiting on you' : 'Needs you'}: ${who || 'agent'}`,
         body: `${c.reason || 'Asked you something'}. ${clip(oneLine(c.text), 220)}`,
         url: '/#calls',
-        // One alert per session per question burst (the hook and the Feed
-        // can both report the same question).
-        key: c.sessionId || c.id,
+        // Per call, so a follow-up question always alerts. Calls already folds
+        // the hook's and the Feed's copy of one question into a single call.
+        key: c.id,
         repo: c.project || '',
         ...callActions(c),
       });
@@ -111,6 +115,22 @@ export function createWatch({ store, scheduler, calls, feed, notify, config = {}
     st.primed.sessions = true;
   }
 
+  async function checkTasks() {
+    const v = feedView();
+    if (!inbox || !v) return;
+    const tasks = inbox.list();
+    for (const [id, why] of Object.entries(stalledTasks(tasks, v.sessions, { minutes: config.watchers?.stuckMinutes }))) {
+      const t = tasks.find((x) => x.id === id);
+      await notify('task-stuck', {
+        title: `${t.agentName} went silent on a task`,
+        body: `${clip(t.title, 140)}. ${why} Open the Inbox to send it again.`,
+        url: '/#inbox',
+        key: `${id}:${t.deliveredAt}`,
+        repo: t.project || t.deliveredTo?.project || '',
+      });
+    }
+  }
+
   async function checkGithub(data) {
     if (!data?.configured) return;
     for (const r of ciTurnedRed(st.ci, data.repos)) {
@@ -122,7 +142,10 @@ export function createWatch({ store, scheduler, calls, feed, notify, config = {}
         repo: r.name,
       });
     }
-    for (const r of data.repos) if (r.ci?.state) st.ci[r.fullName] = r.ci.state;
+    // Only a finished result counts: a red repo that is re-running is still red.
+    for (const r of data.repos) {
+      if (r.ci?.state && (SETTLED.has(r.ci.state) || !st.ci[r.fullName])) st.ci[r.fullName] = r.ci.state;
+    }
   }
 
   async function checkSystem(data) {
@@ -179,6 +202,7 @@ export function createWatch({ store, scheduler, calls, feed, notify, config = {}
       if (id === 'feed') {
         await checkCalls();
         await checkSessions();
+        await checkTasks();
       } else if (id === 'github') await checkGithub(s.data);
       else if (id === 'system') await checkSystem(s.data);
       else if (id === 'agents') await checkAgents(s.data);
