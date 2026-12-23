@@ -222,7 +222,7 @@ test('watch: first sight primes, later changes alert', async () => {
 
   const types = sent.map((s) => s.type);
   assert.deepEqual(types, ['needs-you', 'agent-done', 'ci-failing', 'disk', 'watcher-down']);
-  assert.equal(sent[0].key, 'sess');
+  assert.equal(sent[0].key, 'c_new', 'one alert per call, not per session');
   assert.match(sent[0].title, /Waiting on you: Claude Code · app/);
   assert.equal(sent[1].key, 'agent-done:s1:t2');
   assert.equal(sent[1].body, 'Opened PR #7');
@@ -369,4 +369,20 @@ test('notifier: muted repos and answer buttons on live calls', async () => {
   assert.deepEqual(callActions({ id: 'a', live: true, options: opts }).actions.map((a) => a.action), ['opt:allow', 'opt:deny']);
   assert.deepEqual(callActions({ id: 'a', live: false, options: opts }), {}, 'triage calls need the app');
   assert.deepEqual(callActions({ id: 'a', live: true, options: [...opts, { key: 'c', label: 'C' }] }), {}, 'three choices need the app');
+});
+
+test('watch: a red repo that re-runs and fails again alerts once', async () => {
+  const sent = [];
+  const notify = async (type) => { sent.push(type); };
+  notify.clear = async () => {};
+  const w = createWatch({ store: await tmpStore(), scheduler: { state: {}, collectors: new Map() }, notify });
+  for (const state of ['passing', 'running', 'failing', 'running', 'failing', 'passing', 'failing']) {
+    await w.onUpdate('github', { data: { configured: true, repos: [{ fullName: 'o/a', name: 'a', ci: { state, url: String(Math.random()) } }] } });
+  }
+  assert.deepEqual(sent, ['ci-failing', 'ci-failing']);
+});
+
+test('Always allow stays off the notification buttons', () => {
+  const opts = [{ key: 'allow', label: 'Allow' }, { key: 'deny', label: 'Deny' }, { key: 'always', label: 'Always', always: true }];
+  assert.deepEqual(callActions({ id: 'c', live: true, options: opts }).actions.map((a) => a.title), ['Allow', 'Deny']);
 });

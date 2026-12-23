@@ -26,6 +26,29 @@ const err = (status, message) => Object.assign(new Error(message), { status });
 const firstLine = (t) => (t.split('\n').find((l) => l.trim()) || '').replace(/^[#*\s]+/, '').trim();
 const sameProject = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 
+/**
+ * Tasks an agent picked up through the hook and then went silent on. The hook
+ * reports back when the session ends its turn, so a quiet session with the
+ * task still open was closed, crashed or lost its connection.
+ * @returns {Record<string, string>} task id -> what happened
+ */
+export function stalledTasks(tasks, sessions, { minutes = 20, now = Date.now() } = {}) {
+  const out = {};
+  if (!sessions?.length) return out; // no Feed: nothing to judge by
+  const limit = (minutes || 20) * 60_000;
+  for (const t of tasks) {
+    const sid = t.deliveredTo?.sessionId;
+    if (t.status !== 'delivered' || t.delivery !== 'bridge' || !sid) continue;
+    const s = sessions.find((x) => x.sessionId === sid);
+    if (s) {
+      if (s.status !== 'working' && s.status !== 'needs-you' && now - Math.max(Date.parse(s.lastActivity) || 0, Date.parse(t.deliveredAt)) > limit) out[t.id] = 'The session stopped without reporting back.';
+    } else if (sessions.some((x) => x.agentId === t.agent) && now - Date.parse(t.deliveredAt) > Math.max(limit, 60 * 60_000)) {
+      out[t.id] = 'The session that took this is gone.';
+    }
+  }
+  return out;
+}
+
 export function createInbox({ store, keepDays = 30, now = () => Date.now(), onDone = null, log = console }) {
   let tasks = [];
   const loaded = store.read(FILE, { tasks: [] }).then((v) => {

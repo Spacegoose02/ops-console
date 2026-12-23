@@ -654,3 +654,9 @@ dialog.palette { width: min(560px, 94vw); margin: 10vh auto auto; padding: 10px;
 @media (max-width: 600px) { html { overscroll-behavior-y: contain; } }
 .older-group > summary > span:first-child { white-space: nowrap; }
 @media (max-width: 600px) { .older-group > summary .muted { display: none; } }
+
+/* AskUserQuestion forms on Calls */
+.qform { display: grid; gap: 14px; margin-top: 8px; }
+.qform-q { display: grid; gap: 8px; }
+.qform .btn[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.qform > .btn { justify-self: start; }

@@ -8,7 +8,9 @@
 // back into the same session:
 //   Stop               -> {"decision":"block","reason":"<your answer>"} so
 //                         Claude keeps going with your answer as its input
-//   PermissionRequest  -> allow / deny (with your note as the message)
+//   PermissionRequest  -> allow / deny (with your note as the message), or
+//                         allow and save the rule ("Always allow")
+//   PreToolUse         -> on AskUserQuestion: your picks, as the tool's answers
 //
 // Agent Inboxes: when a session ends its turn without a question, the hook
 // also asks the console for the next task you queued for this agent (and this
@@ -327,7 +329,9 @@ async function main() {
   }
   if (input.hookEventName && !input.hook_event_name) return antigravityMain(input);
   const event = input.hook_event_name;
-  if (event !== 'Stop' && event !== 'PermissionRequest') out();
+  // AskUserQuestion: every other tool passes straight through.
+  const asking = event === 'PreToolUse' && input.tool_name === 'AskUserQuestion';
+  if (event !== 'Stop' && event !== 'PermissionRequest' && !asking) out();
   if (event === 'Stop' && !input.last_assistant_message && input.transcript_path) {
     input.last_assistant_message = lastAssistantText(input.transcript_path);
   }
@@ -339,6 +343,7 @@ async function main() {
     last_assistant_message: input.last_assistant_message,
     tool_name: input.tool_name,
     tool_input: input.tool_input,
+    permission_suggestions: input.permission_suggestions,
     agent: process.env.OPS_AGENT_NAME || 'Claude Code',
   });
   if (!reg.wait) {
@@ -359,11 +364,28 @@ async function main() {
         `their reply, the same as if they had typed it here:\n\n${r.answer}`,
     });
   }
+  if (asking) {
+    // Unanswered or an older console: Claude Code shows its own dialog.
+    if (!Array.isArray(r.answers)) out();
+    const questions = input.tool_input?.questions || [];
+    out({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'allow',
+        updatedInput: { ...input.tool_input, answers: Object.fromEntries(questions.map((q, i) => [q.question, r.answers[i]]).filter(([, a]) => a)) },
+      },
+    });
+  }
   const allow = r.behavior === 'allow';
+  // Approving a plan (or a question) only counts with the input sent back.
+  const needsInput = ['ExitPlanMode', 'AskUserQuestion'].includes(input.tool_name);
+  // "Always allow" applies the rules Claude Code itself suggested, taken from
+  // this prompt rather than from the console's reply.
+  const rules = r.always ? (input.permission_suggestions || []).filter((s) => s?.type === 'addRules' && s.behavior === 'allow') : [];
   out({
     hookSpecificOutput: {
       hookEventName: 'PermissionRequest',
-      decision: allow ? { behavior: 'allow' } : { behavior: 'deny', message: `Your user denied this from their phone, in their own ops console. Their note: ${r.answer}` },
+      decision: allow ? { behavior: 'allow', ...(needsInput ? { updatedInput: input.tool_input } : {}), ...(rules.length ? { updatedPermissions: rules } : {}) } : { behavior: 'deny', message: `Your user denied this from their phone, in their own ops console. Their note: ${r.answer}` },
     },
   });
 }

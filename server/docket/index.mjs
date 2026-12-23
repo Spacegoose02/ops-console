@@ -74,9 +74,16 @@ export function createDocket(store, { keepDays = 30 } = {}) {
       }
       item.updatedAt = new Date().toISOString();
       if (patch.move) {
-        items.splice(idx, 1);
-        const to = patch.move === 'top' ? 0 : patch.move === 'up' ? Math.max(0, idx - 1) : patch.move === 'down' ? Math.min(items.length, idx + 1) : idx;
-        items.splice(to, 0, item);
+        // Up and down step past items in other sections, which you don't see
+        // between the two rows on screen.
+        let to = idx;
+        if (patch.move === 'top') to = 0;
+        else if (patch.move === 'up') to = items.findLastIndex((x, i) => i < idx && x.status === item.status);
+        else if (patch.move === 'down') to = items.findIndex((x, i) => i > idx && x.status === item.status);
+        if (to !== -1 && to !== idx) {
+          items.splice(idx, 1);
+          items.splice(to, 0, item);
+        }
       }
       return { ...item };
     });

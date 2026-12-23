@@ -86,7 +86,7 @@ const STATUS = {
 };
 
 function taskCard(t) {
-  const [cls, label] = STATUS[t.status];
+  const [cls, label] = t.stuck ? ['bad', 'Stuck'] : STATUS[t.status];
   const agent = data.agents.find((a) => a.id === t.agent);
   const actions = [];
   if (t.status === 'queued' || t.status === 'delivered') actions.push(`<button class="btn" data-act="copy">Copy</button>`);
@@ -104,6 +104,7 @@ function taskCard(t) {
         <span class="pill ${cls}"><span class="dot"></span>${label}</span>
       </div>
       <div class="muted"><span class="agent">${esc(t.agentName)}</span>${t.project ? ` · <span class="pii">${esc(t.project)}</span>` : ''} · ${when}</div>
+      ${t.stuck ? `<div class="error">${esc(t.stuck)} Check what it finished, then send it again or mark it done.</div>` : ''}
       ${t.text !== t.title ? `<div class="msg clamp pii" data-expand>${esc(t.text)}</div>` : ''}
       ${t.result ? `<div class="result"><div class="k">Result</div><div class="msg clamp pii" data-expand>${esc(t.result)}</div></div>` : ''}
       <div class="card-actions">${actions.join('')}</div>

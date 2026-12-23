@@ -172,3 +172,22 @@ test('agents.json overrides defaults and flags unknown types', async () => {
   assert.equal(agents.length, 1);
   assert.equal(agents[0].state, 'error');
 });
+
+test('ciState counts each workflow, so a passing deploy cannot hide failing tests', () => {
+  const run = (workflow_id, conclusion, extra = {}) => ({ workflow_id, name: `w${workflow_id}`, status: 'completed', conclusion, updated_at: '2026-12-20T00:00:00Z', ...extra });
+  assert.equal(ciState([run(1, 'success'), run(2, 'failure')]).state, 'failing');
+  assert.equal(ciState([run(2, 'success'), run(2, 'failure')]).state, 'passing', 'fixed since');
+  assert.equal(ciState([run(1, null, { status: 'in_progress' }), run(2, 'success')]).state, 'running');
+  assert.equal(ciState([run(1, 'success'), run(3, 'failure', { updated_at: '2026-11-01T00:00:00Z' })]).state, 'passing', 'long-gone workflow');
+});
+
+test('lockout also counts the connection, so a faked proxy header does not dodge it', () => {
+  const a = createAuth({ password: 'x', secret: 's', sessionDays: 1 });
+  for (let i = 0; i < 25; i += 1) {
+    assert.equal(a.throttled(`1.1.1.${i}`, '192.168.1.9'), false);
+    a.recordFailure(`1.1.1.${i}`, '192.168.1.9');
+  }
+  assert.equal(a.throttled('2.2.2.2', '192.168.1.9'), true);
+  assert.equal(a.throttled('2.2.2.2', '192.168.1.10'), false);
+  assert.deepEqual(parseCookies('other=100%; a=1'), { other: '100%', a: '1' });
+});
