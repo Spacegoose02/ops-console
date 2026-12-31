@@ -35,9 +35,9 @@ async function showOverview() {
         <div class="muted pii">${esc(r.fullName)}</div>
       </a>` : `
       <a class="card doc-repo" href="#wiki/${encPath(r.fullName)}">
-        <div class="card-head"><h3 class="pii">${esc(r.fullName)}</h3>${r.wiki ? '<span class="pill info">wiki</span>' : ''}</div>
+        <div class="card-head"><h3 class="pii">${esc(r.source === 'local' ? r.title : r.fullName)}</h3>${r.source === 'local' ? '<span class="pill info">local only</span>' : ''}${r.wiki ? '<span class="pill info">wiki</span>' : ''}</div>
         <div class="doc-counts"><span><b>${r.pages}</b> pages</span>${r.wiki ? `<span><b>${r.wiki}</b> wiki</span>` : ''}</div>
-        <div class="muted">${r.hasHome ? 'README home' : 'No README'} · ${r.docs} from the repo</div>
+        <div class="muted">${r.hasHome ? 'README home' : 'No README'} · ${r.docs} from the ${r.source === 'local' ? 'project' : 'repo'}</div>
       </a>`)).join('') || '<div class="empty">No pages yet. Docs are indexed a minute or two after the repo list loads.</div>';
   };
   $('#wiki-filter').addEventListener('input', draw);

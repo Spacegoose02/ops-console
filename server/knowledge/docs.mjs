@@ -59,8 +59,11 @@ export function cleanPath(p) {
 }
 
 // `racky` (optional, from racky.mjs) adds Racky notebooks as `racky/<slug>`
-// entries next to the repos; every lookup for those names goes to it.
-export function createDocs(config, store, { getRepos = () => [], client = null, racky = null, log = console } = {}) {
+// entries next to the repos, and `local` (server/projects) adds local-only
+// projects as `local/<name>`; every lookup for those names goes to them.
+export function createDocs(config, store, { getRepos = () => [], client = null, racky = null, local = null, log = console } = {}) {
+  const sources = [racky, local].filter(Boolean);
+  const sourceOf = (fullName) => sources.find((s) => s.has(fullName));
   const cfg = config.docs;
   const gh = client || new GitHubClient(config.github);
   const cacheDir = path.join(config.dataDir, 'docs-cache');
@@ -226,6 +229,11 @@ export function createDocs(config, store, { getRepos = () => [], client = null, 
       out.markdown += t.pages;
       out.racky = t;
     }
+    if (local) {
+      const t = local.totals();
+      out.markdown += t.pages;
+      out.local = t;
+    }
     return out;
   }
 
@@ -242,9 +250,9 @@ export function createDocs(config, store, { getRepos = () => [], client = null, 
         truncated: r.truncated,
         error: r.error || null,
       }))
-      .concat(racky ? racky.overviewRepos() : [])
+      .concat(sources.flatMap((s) => s.overviewRepos()))
       .sort((a, b) => b.markdown + b.pdfs - (a.markdown + a.pdfs) || a.fullName.localeCompare(b.fullName));
-    return { repos, totals: totals(), pending: (lastStats?.pending || 0) + (racky ? racky.pending() : 0) };
+    return { repos, totals: totals(), pending: (lastStats?.pending || 0) + sources.reduce((n, s) => n + s.pending(), 0) };
   }
 
   const repoOf = (fullName) => (validRepo(fullName) ? index.repos[fullName] : null);
@@ -254,7 +262,8 @@ export function createDocs(config, store, { getRepos = () => [], client = null, 
   };
 
   function files(fullName) {
-    if (racky?.has(fullName)) return racky.files(fullName);
+    const other = sourceOf(fullName);
+    if (other) return other.files(fullName);
     const r = repoOf(fullName);
     if (!r) return null;
     return { fullName: r.fullName, url: r.url, branch: r.branch, truncated: r.truncated, files: r.files.map(({ path: p, size, kind }) => ({ path: p, size, kind })) };
@@ -262,7 +271,8 @@ export function createDocs(config, store, { getRepos = () => [], client = null, 
 
   async function markdown(fullName, p) {
     await loaded;
-    if (racky?.has(fullName)) return racky.markdown(fullName, cleanPath(p));
+    const other = sourceOf(fullName);
+    if (other) return other.markdown(fullName, cleanPath(p));
     const r = repoOf(fullName);
     const f = fileOf(fullName, p);
     if (!r || !f || f.kind !== 'md') return null;
@@ -279,7 +289,8 @@ export function createDocs(config, store, { getRepos = () => [], client = null, 
   // PDFs (by index) and images (any path in the repo, for Markdown).
   async function raw(fullName, p) {
     await loaded;
-    if (racky?.has(fullName)) return racky.raw(fullName, cleanPath(p));
+    const other = sourceOf(fullName);
+    if (other) return other.raw(fullName, cleanPath(p));
     const r = repoOf(fullName);
     const clean = cleanPath(p);
     if (!r || !clean) return null;
@@ -309,7 +320,7 @@ export function createDocs(config, store, { getRepos = () => [], client = null, 
         if (s) out.push({ ...s, ts: r.pushedAt, repo: r.fullName, path: f.path, kind: f.kind });
       }
     }
-    if (racky) out.push(...racky.search(q, limit));
+    for (const s of sources) out.push(...s.search(q, limit));
     return topN(out, limit);
   }
 
@@ -327,7 +338,7 @@ export function createDocs(config, store, { getRepos = () => [], client = null, 
     raw,
     search,
     totals,
-    repoFiles: (fullName) => (racky?.has(fullName) ? racky.repoFiles(fullName) : repoOf(fullName)),
+    repoFiles: (fullName) => sourceOf(fullName)?.repoFiles(fullName) || repoOf(fullName),
     blob,
   };
 }

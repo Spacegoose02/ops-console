@@ -36,6 +36,8 @@ export function buildFocus(repo, src = {}) {
 
   const ghRepos = src.github?.repos || [];
   const github = ghRepos.find((r) => is(r.fullName)) || null;
+  // A project that only lives on a PC (server/projects).
+  const local = github ? null : (src.local || []).find((p) => p.key === key) || null;
 
   const sessions = src.feed ? (src.feed.sessions || []).filter((s) => is(s.project)).map(lite) : null;
   const needsYou = src.feed ? (src.feed.needsYou || []).filter((n) => is(n.project)) : null;
@@ -63,16 +65,18 @@ export function buildFocus(repo, src = {}) {
 
   const lastActivity = [
     github?.pushedAt,
+    local?.changedAt,
     ...(sessions || []).map((s) => s.lastActivity),
     ...(handoffs || []).map((h) => h.endedAt),
   ].filter(Boolean).sort().at(-1) || null;
 
   return {
     key,
-    name: repoLabel(sessions?.[0]?.project) || github?.name || repoLabel(repo),
+    name: repoLabel(sessions?.[0]?.project) || github?.name || local?.name || repoLabel(repo),
     aliases: [...aliases],
     lastActivity,
     github,
+    local,
     sessions,
     needsYou,
     calls: callsList,
@@ -109,6 +113,7 @@ export function knownRepos(src = {}) {
     else if (at && (!cur.lastActivity || at > cur.lastActivity)) cur.lastActivity = at;
   };
   for (const r of src.github?.repos || []) add(r.fullName, r.pushedAt);
+  for (const p of src.local || []) if (!p.hidden) add(p.name, p.changedAt);
   for (const s of src.feed?.sessions || []) add(s.project, s.lastActivity);
   for (const h of src.handoffs || []) add(h.project, h.endedAt);
   for (const i of src.docket || []) add(i.project, i.updatedAt);

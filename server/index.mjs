@@ -29,6 +29,7 @@ import { createLocal } from './insights/local.mjs';
 import { createForgejoSource } from './sources/forgejo.mjs';
 import { createSync } from './sync/index.mjs';
 import { createBackups } from './backup/index.mjs';
+import { createProjects } from './projects/index.mjs';
 
 const config = loadConfig();
 // Keep the Docker socket's group when dropping root, so the container list
@@ -90,6 +91,9 @@ const insights = createInsights(config, store, {
 scheduler.register(insights.collector);
 const local = createLocal(config, store, { getRepos: repoList });
 scheduler.register(local.collector);
+// Projects that aren't on GitHub, reported by bridge/ops-projects.mjs or found in /code.
+const projects = createProjects({ store, config, getRepos: repoList });
+scheduler.register(projects.collector);
 // Handoffs: a dated log of every finished session's summary and every
 // Agent Inbox result. It reads the Feed, so it runs as its own collector.
 const handoffs = createHandoffs({ store, keepDays: config.handoffs.keepDays, timezone: () => notifier.settings.timezone });
@@ -117,7 +121,7 @@ scheduler.onUpdate((id, s) => {
   if (id === 'github' && s.data?.configured && (!scheduler.state.sync.data || scheduler.state.sync.data.waiting)) scheduler.run('sync');
 });
 // Decisions Log, Docs & PDFs, Live Wiki and search.
-const knowledge = createKnowledge(config, store, { getRepos: () => scheduler.state.github?.data?.repos || [] });
+const knowledge = createKnowledge(config, store, { getRepos: () => scheduler.state.github?.data?.repos || [], local: projects.docsSource });
 for (const c of knowledge.collectors) scheduler.register(c);
 {
   // Every settled call lands in the Decisions Log, including older ones still in calls.json.
@@ -152,7 +156,7 @@ notifier.onTick(() => { alertsTick.at = new Date().toISOString(); });
 await watch.prime();
 notifier.start();
 
-const server = createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, inbox, handoffs, alertsTick, layout: createLayout(store), sync, insights, local, knowledge, backups });
+const server = createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, inbox, handoffs, alertsTick, layout: createLayout(store), sync, insights, local, knowledge, backups, projects });
 // The docs index needs the repo list; on a first boot that arrives after the
 // first docs run, so run it again once the GitHub collector has had a go.
 setTimeout(() => { scheduler.run('docs').then(() => scheduler.run('wiki')); }, 90_000).unref();

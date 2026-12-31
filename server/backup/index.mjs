@@ -8,7 +8,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-export const FILES = ['decisions', 'docket', 'calls', 'inbox', 'handoffs', 'feed-acks', 'layout', 'notify-settings', 'sync-settings', 'health-expected', 'digests'];
+export const FILES = ['decisions', 'docket', 'calls', 'inbox', 'handoffs', 'feed-acks', 'layout', 'notify-settings', 'sync-settings', 'health-expected', 'digests', 'local-projects'];
 const KEEP = 14;
 const NAME = /^ops-console-\d{4}-\d{2}-\d{2}\.json$/;
 
