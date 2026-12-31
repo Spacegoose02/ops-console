@@ -27,7 +27,7 @@ async function showOverview() {
     return;
   }
   const t = overview.totals;
-  $('#docs-meta').textContent = `${t.markdown} Markdown · ${t.pdfs} PDFs · ${t.repos} repos${t.racky ? ` · ${t.racky.notebooks} Racky notebook${t.racky.notebooks === 1 ? '' : 's'}` : ''}${t.updatedAt ? ` · indexed ${ago(t.updatedAt)}` : ''}${overview.pending ? ` · ${overview.pending} still downloading` : ''}`;
+  $('#docs-meta').textContent = `${t.markdown} Markdown · ${t.pdfs} PDFs · ${t.repos} repos${t.racky ? ` · ${t.racky.notebooks} Racky notebook${t.racky.notebooks === 1 ? '' : 's'}` : ''}${t.local?.projects ? ` · ${t.local.projects} local project${t.local.projects === 1 ? '' : 's'}` : ''}${t.updatedAt ? ` · indexed ${ago(t.updatedAt)}` : ''}${overview.pending ? ` · ${overview.pending} still downloading` : ''}`;
   const repos = overview.repos.filter((r) => (kindFilter === 'pdf' ? r.pdfs : kindFilter === 'md' ? r.markdown : r.markdown + r.pdfs));
   $('#docs-body').innerHTML = `
     <div class="toolbar">
@@ -37,12 +37,12 @@ async function showOverview() {
     </div>
     ${repos.length ? `<div class="grid three">${repos.map((r) => (r.source === 'racky' ? notebookCard(r) : `
       <a class="card doc-repo" href="#docs/${encPath(r.fullName)}">
-        <div class="card-head"><h3 class="pii">${esc(r.fullName)}</h3>${r.private ? '<span class="pill">private</span>' : ''}</div>
+        <div class="card-head"><h3 class="pii">${esc(r.source === 'local' ? r.title : r.fullName)}</h3>${r.private ? '<span class="pill">private</span>' : ''}${r.source === 'local' ? '<span class="pill info">local only</span>' : ''}</div>
         <div class="doc-counts">
           <span><b>${r.markdown}</b> Markdown</span>
           <span><b>${r.pdfs}</b> PDF${r.pdfs === 1 ? '' : 's'}</span>
         </div>
-        <div class="muted">${r.branch ? `${esc(r.branch)} · ` : ''}pushed ${esc(ago(r.pushedAt))}${r.truncated ? ' · large repo, partly indexed' : ''}</div>
+        <div class="muted">${r.branch ? `${esc(r.branch)} · ` : ''}${r.source === 'local' ? 'changed' : 'pushed'} ${esc(ago(r.pushedAt))}${r.truncated ? ' · partly indexed' : ''}</div>
         ${r.error ? `<div class="error">${esc(r.error)}</div>` : ''}
       </a>`)).join('')}</div>`
     : `<div class="empty">${t.updatedAt ? 'No Markdown or PDF files found.' : 'The first index runs a minute or two after the repo list loads.'}</div>`}`;

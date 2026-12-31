@@ -660,3 +660,8 @@ dialog.palette { width: min(560px, 94vw); margin: 10vh auto auto; padding: 10px;
 .qform-q { display: grid; gap: 8px; }
 .qform .btn[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .qform > .btn { justify-self: start; }
+
+/* Local-only projects */
+a.chip { text-decoration: none; }
+.local-copy + .local-copy { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; }
+#view-repo #focus-local h4.group { margin-top: 14px; }

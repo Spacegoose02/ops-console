@@ -1,4 +1,6 @@
 // Dashboard client: polls /api/state and renders it. No framework, no build.
+import { localRepoCard, localNeedsLook } from './local-ui.js';
+
 const $ = (sel) => document.querySelector(sel);
 const POLL_MS = 30_000;
 
@@ -150,8 +152,9 @@ function attentionScore(r) {
   return (r.ci?.state === 'failing' ? 100 : 0) + (r.pulls?.length || 0) * 5 + (r.errors?.length ? 50 : 0) + (r.openIssues || 0);
 }
 
-/** A repo worth a look: failing CI, errors, open PRs or unmerged branches. */
+/** A repo worth a look: failing CI, errors, open PRs, unmerged branches, or unsaved work in a local project. */
 function needsLook(r) {
+  if (r.local) return localNeedsLook(r);
   return r.ci?.state === 'failing' || r.errors?.length || r.pulls?.length || (r.branches?.items || []).some((b) => b.ahead > 0);
 }
 
@@ -169,26 +172,32 @@ function counts(r, drift) {
 function renderRepos(g) {
   const d = g?.data;
   if (!d) { $('#repos').innerHTML = `<div class="empty">${g?.error ? esc(g.error) : 'Collecting…'}</div>`; return; }
-  if (!d.configured) { $('#repos').innerHTML = `<div class="empty">${esc(d.message)}</div>`; return; }
+  const locals = (state.localProjects?.projects || []).map((p) => ({ ...p, local: true, fullName: p.name, description: `${p.title || ''} ${p.kind || ''}`, pushedAt: p.changedAt }));
+  if (!d.configured && !locals.length) { $('#repos').innerHTML = `<div class="empty">${esc(d.message)}</div>`; return; }
   const rl = d.rateLimit || {};
-  $('#repos-meta').textContent = `${ago(g.updatedAt)}${g.error ? ' · last refresh failed' : ''} · API ${rl.remaining ?? '?'}/${rl.limit ?? '?'} left`;
+  $('#repos-meta').textContent = !d.configured ? d.message : `${ago(g.updatedAt)}${g.error ? ' · last refresh failed' : ''} · API ${rl.remaining ?? '?'}/${rl.limit ?? '?'} left`;
 
   const q = ($('#filter').value || '').toLowerCase();
-  let repos = d.repos.filter((r) => !q || r.fullName.toLowerCase().includes(q) || (r.description || '').toLowerCase().includes(q));
+  let repos = [...d.repos, ...locals].filter((r) => !q || r.fullName.toLowerCase().includes(q) || (r.description || '').toLowerCase().includes(q));
   if (prefs.hideForks) repos = repos.filter((r) => !r.fork);
   const sort = prefs.sort || 'pushed';
+  if (sort === 'pushed' && locals.length) repos.sort((a, b) => String(b.pushedAt || '').localeCompare(String(a.pushedAt || '')));
   if (sort === 'name') repos.sort((a, b) => a.name.localeCompare(b.name));
   if (sort === 'prs') repos.sort((a, b) => (b.pulls?.length || 0) - (a.pulls?.length || 0));
   if (sort === 'attention') repos.sort((a, b) => attentionScore(b) - attentionScore(a));
   // By default only repos with something to look at; "All" shows the rest.
   const busy = repos.filter(needsLook);
-  const showAll = prefs.repoScope === 'all' || !busy.length || q;
+  const localOnly = repos.filter((r) => r.local);
+  const scope = q ? 'all' : prefs.repoScope === 'local' && localOnly.length ? 'local' : prefs.repoScope === 'all' || !busy.length ? 'all' : 'busy';
   $('#repo-scope').innerHTML = `
-    <button class="chip-btn ${showAll ? '' : 'on'}" data-scope="busy" ${busy.length ? '' : 'disabled'}>Needs a look · ${busy.length}</button>
-    <button class="chip-btn ${showAll ? 'on' : ''}" data-scope="all">All · ${repos.length}</button>`;
-  if (!showAll) repos = busy;
+    <button class="chip-btn ${scope === 'busy' ? 'on' : ''}" data-scope="busy" ${busy.length ? '' : 'disabled'}>Needs a look · ${busy.length}</button>
+    <button class="chip-btn ${scope === 'all' ? 'on' : ''}" data-scope="all">All · ${repos.length}</button>
+    ${localOnly.length ? `<button class="chip-btn ${scope === 'local' ? 'on' : ''}" data-scope="local">Local only · ${localOnly.length}</button>` : ''}`;
+  if (scope === 'busy') repos = busy;
+  if (scope === 'local') repos = localOnly;
 
   $('#repos').innerHTML = repos.map((r) => {
+    if (r.local) return localRepoCard(r);
     const [ciCls, ciText] = CI[r.ci?.state] || ['', `CI ${r.ci?.state || '?'}`];
     const last = r.commits?.[0];
     const drift = (r.branches?.items || []).filter((b) => b.ahead > 0);

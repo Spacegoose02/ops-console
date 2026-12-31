@@ -31,7 +31,7 @@ const TYPES = {
 // the manifest/icons so iOS can install the PWA from the login screen).
 const PUBLIC_PATHS = new Set(['/login', '/login.js', '/api/health', '/styles.css', '/manifest.webmanifest', '/favicon.svg']);
 
-export function createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, inbox, handoffs, alertsTick, layout, sync, insights, local, knowledge, backups }) {
+export function createApp({ config, scheduler, auth, feed, calls, docket, usage, health, notifier, digest, inbox, handoffs, alertsTick, layout, sync, insights, local, knowledge, backups, projects }) {
   const refreshCooldownMs = 30_000;
   let lastManualRefresh = 0;
   let bridgeSeenAt = null;
@@ -41,6 +41,7 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
     const st = scheduler.state || {};
     return {
       github: st.github?.data || null,
+      local: projects ? projects.list() : null,
       feed: feed ? feed.view(st.feed?.data) || { sessions: [], needsYou: [] } : null,
       calls: calls ? calls.list() : null,
       docket: docket ? docket.list() : null,
@@ -196,6 +197,10 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
     if (p === '/api/bridge/usage' && req.method === 'POST' && usage) {
       return send(res, 200, await usage.report(await readJson(req, 64 * 1024)));
     }
+    // Projects that aren't on GitHub (bridge/ops-projects.mjs).
+    if (projects && p === '/api/bridge/projects' && req.method === 'POST') {
+      return send(res, 200, await projects.report(await readJson(req, 32 * 1024 * 1024)));
+    }
     if (p === '/api/bridge/calls' && req.method === 'POST') {
       return send(res, 200, await calls.register(await readJson(req, 256 * 1024)));
     }
@@ -307,6 +312,7 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
         handoffs: handoffs ? handoffs.summary() : null,
         watchers: await watchers(),
         knowledge: knowledge ? knowledge.summary() : null,
+        localProjects: projects ? projects.summary() : null,
       });
     }
 
@@ -323,8 +329,8 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
       lastManualRefresh = now;
       const only = url.searchParams.get('collector');
       // Slow collectors (disk walks, per-repo insights) run in the background.
-      const SLOW = new Set(['local', 'insights']);
-      const ids = only ? [only] : [...scheduler.collectors.keys()].filter((id) => id !== 'local');
+      const SLOW = new Set(['local', 'insights', 'projects']);
+      const ids = only ? [only] : [...scheduler.collectors.keys()].filter((id) => id !== 'local' && id !== 'projects');
       ids.filter((id) => SLOW.has(id)).forEach((id) => scheduler.run(id));
       await Promise.all(ids.filter((id) => !SLOW.has(id)).map((id) => scheduler.run(id)));
       return send(res, 200, { ok: true });
@@ -422,6 +428,17 @@ export function createApp({ config, scheduler, auth, feed, calls, docket, usage,
       if (!repo) return send(res, 200, { ...(scheduler.snapshot().insights || {}) });
       const d = insights.detail(st.data, repo);
       return d ? send(res, 200, { ...d, updatedAt: st.updatedAt }) : send(res, 404, { error: 'no insights for that repo yet' });
+    }
+    // Local-only projects: one in full, or show / hide it.
+    if (projects && p === '/api/projects' && req.method === 'GET') {
+      const key = url.searchParams.get('key');
+      if (!key) return send(res, 200, { projects: projects.list() });
+      const d = projects.get(key.slice(0, 300));
+      return d ? send(res, 200, d) : send(res, 404, { error: 'no such project' });
+    }
+    if (projects && p === '/api/projects/hide' && req.method === 'POST') {
+      const body = await readJson(req);
+      return send(res, 200, await projects.hide(String(body.key || '').slice(0, 300), body.hidden !== false));
     }
     if (p === '/api/local' && req.method === 'GET' && local) {
       const st = scheduler.state.local || {};

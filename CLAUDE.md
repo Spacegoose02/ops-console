@@ -31,7 +31,9 @@ Self-hosted operations console for one person: GitHub repos, server health, and 
 | `server/focus/` | One repo's slice of everything. `repoKey()` matches names across sources. |
 | `server/knowledge/` | Decisions, docs, wikis, chat search. |
 | `server/inbox/`, `docket/`, `handoffs/` | Tasks for agents, the user's queue, finished work. |
+| `server/projects/` | Projects that aren't on GitHub: reports from PCs plus a scan of `/code`. |
 | `bridge/ops-hook.mjs` | Claude Code and Antigravity hook. |
+| `bridge/ops-projects.mjs` | Finds local-only projects. A script on the PC and a module the server imports. |
 | `public/` | One module per view, loaded by `index.html`. They share `/api/state` through the `ops:state` event. |
 
 ## When you change something

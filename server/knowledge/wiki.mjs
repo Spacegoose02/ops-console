@@ -209,7 +209,7 @@ export function createWiki(config, store, { docs, getRepos = () => [], exec = ex
         return {
           fullName: full,
           source: src?.source || 'github',
-          title: src?.source === 'racky' ? src.title : null,
+          title: src?.source ? src.title : null,
           pages: pages.length,
           docs: pages.filter((p) => p.section !== 'wiki').length,
           wiki: pages.filter((p) => p.section === 'wiki').length,
@@ -226,6 +226,7 @@ export function createWiki(config, store, { docs, getRepos = () => [], exec = ex
     if (!pages.length) return null;
     const src = docs.repoFiles(full);
     if (src?.source === 'racky') return { fullName: full, source: 'racky', title: src.title, url: src.url || null, pages, wikiUrl: null };
+    if (src?.source === 'local') return { fullName: full, source: 'local', title: src.title, pages, wikiUrl: null };
     return { fullName: full, source: 'github', pages, wikiUrl: wikiPages(full).length ? `${webBase()}/${full}/wiki` : null };
   }
 

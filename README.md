@@ -153,7 +153,7 @@ claude mcp add --transport http --scope user ops http://192.168.1.10:4173/mcp --
 | --- | --- |
 | `ask_user`, `wait_for_answer` | Ask you a question with fixed options. It lands in Calls and on your phone as a live call, and the agent waits up to 5 minutes by default (30 at most). |
 | `search_knowledge`, `read_doc`, `list_decisions`, `log_decision` | Search and read what you already decided and documented, and record new decisions. |
-| `get_repo_status` | CI, pull requests, unmerged branches, open questions and sessions for one repo. |
+| `get_repo_status` | CI, pull requests, unmerged branches, open questions and sessions for one repo, or the state of a local-only project. |
 | `list_docket`, `add_docket_item`, `update_docket_item` | Read the Docket, add to it, and move items to doing or done. |
 | `list_tasks`, `claim_task`, `report_task` | Work an Agent Inbox without the hook. |
 
@@ -415,6 +415,33 @@ The **Projects** tab shows one repo at a time, with only the panels that apply t
 
 API use: everything that depends on a commit (file tree, locale files, checklist, commit counts) is fetched once per new commit; releases and artifacts are polled with ETags, which don't count against the rate limit when nothing changed. If fewer than `INSIGHTS_RATE_RESERVE` (500) requests are left, repos keep their last result until the limit resets. The pass runs every 15 minutes (`INSIGHTS_REFRESH_SECONDS`).
 
+## Local-only projects
+
+Games and tools that aren't on GitHub show beside your repos: a card on the dashboard marked **local only** (and a **Local only** filter), an entry in **Projects**, a focus page, and their Markdown files in **Docs**, **Wiki** and search. Each one shows its engine and version, git state (including **no version control**), size, when it last changed, its launch checklist, and whether the newest build on disk is older than the source.
+
+Run the reporter on each PC that has projects:
+
+1. `BRIDGE_TOKEN` must be set on the container (see "Answer agents from Calls").
+2. Copy `bridge/ops-projects.mjs` to the PC, for example `~/.claude/ops-projects.mjs`. It needs Node 18 or newer. It uses the same address and token as `ops-hook.mjs`, so if the hook works there is nothing else to set. Otherwise create `~/.ops-console.json` with `{ "url": "http://192.168.1.10:4173", "token": "<BRIDGE_TOKEN>" }`.
+3. See what it finds, without sending anything: `node ~/.claude/ops-projects.mjs C:\code R:\TornadoGame --dry-run`
+4. Run it without `--dry-run` to report.
+
+To keep it up to date on Windows, run this once in PowerShell. It reports every 30 minutes while you're signed in:
+
+```powershell
+schtasks /Create /TN "Ops Console projects" /SC MINUTE /MO 30 /TR "conhost.exe --headless node $HOME\.claude\ops-projects.mjs C:\code R:\TornadoGame"
+```
+
+On Linux or macOS use cron, or `--every 30` to keep one process running. Folders can also be listed once in `~/.ops-console.json` as `"projects": ["C:/code", "R:/TornadoGame"]`.
+
+What counts as a project: an Unreal, Unity, Godot or GameMaker project or a git repo without a GitHub remote, up to three folders down; and a folder directly inside one you listed that has a `package.json`, `Cargo.toml`, `pyproject.toml`, `.sln` or similar. Put an empty file called `.ops-project` in a folder to include it anyway, or `.ops-ignore` to leave it out. You can also **Hide** a project in the Projects view, and bring it back from the **Hidden** group in the picker.
+
+- Clones of GitHub repos are left out, and so is a project whose folder has the same name as one of your GitHub repos. Put a project on GitHub later and its card switches over by itself.
+- The same folder name on two PCs is one project; the copy that changed last is the one described, and both are listed under **Where it lives**.
+- Sent to the console: names, paths, sizes, dates, the last five commit messages, and the text of Markdown files (up to 60 files and 1 MB per project, with common secrets redacted). No other file's contents leave the PC, and nothing on it is changed.
+- A folder that can't be read (an unplugged drive) keeps its last known projects.
+- Code mounted at `/code` (below) is scanned for local-only projects too, every `LOCAL_REFRESH_SECONDS`, with no script needed.
+
 ## Local code
 
 Mount your code folder from the PC read-only at `/code` and the **Code** tab shows every git clone in it (up to three folders down):
@@ -583,10 +610,12 @@ server/
   watchers/            the Watchers bar (pure function of the other modules)
   notify/              web push (webpush.mjs), notify() bus, watch (alerts from collectors), digest
   usage/               Claude usage from transcripts + exact status line reports
+  projects/            local-only projects: PC reports, merging, docs source
   health/              Docker containers (read-only API client) and backup freshness
   knowledge/           Decisions Log, docs index, wiki clones, Racky notebooks, chat search
 bridge/ops-hook.mjs    Claude Code hook that delivers answers from Calls
 bridge/ops-statusline.mjs  Claude Code status line that reports exact plan usage
+bridge/ops-projects.mjs  finds projects that aren't on GitHub and reports them (also run by the server on /code)
 public/                PWA (index.html, app.js, tiles.js, watchers.js, feed.js, calls.js, docket.js, inbox.js, handoffs.js, usage.js, health.js, digest.js, styles.css, sw.js, manifest)
 unraid/                Unraid Docker template
 ```

@@ -2,6 +2,8 @@
 // apply to it (launch checklist, translations, builds, size, velocity, docs,
 // local copy). Code view (#code): local clones from the PC's code folder and
 // the largest folders on disk. Also adds repo chips and home tiles.
+import { localProject } from './local-ui.js';
+
 const $ = (sel) => document.querySelector(sel);
 const esc = (v) =>
   String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -61,12 +63,19 @@ function renderPicker() {
   const repos = repoOptions();
   const sel = $('#project-pick');
   const ins = new Map((state?.collectors?.insights?.data?.repos || []).map((r) => [r.fullName, r]));
-  const current = prefs.repo && repos.some((r) => r.fullName === prefs.repo) ? prefs.repo : repos[0]?.fullName;
+  const locals = state?.localProjects?.projects || [];
+  const hidden = state?.localProjects?.hidden || [];
+  const known = [...repos.map((r) => r.fullName), ...[...locals, ...hidden].map((p) => `local:${p.key}`)];
+  const current = known.includes(prefs.repo) ? prefs.repo : known[0];
+  const option = (p, tags) => `<option value="local:${esc(p.key)}" ${`local:${p.key}` === current ? 'selected' : ''}>${esc(p.name)}${tags ? ` · ${esc(tags)}` : ''}</option>`;
+  const group = (label, items) => (items.length ? `<optgroup label="${label}">${items.join('')}</optgroup>` : '');
   const html = repos.map((r) => {
     const i = ins.get(r.fullName);
     const tags = [i?.checklist ? `${i.checklist.percent}% ready` : '', i?.i18n ? `${i.i18n.languages} lang` : '', i?.builds?.length ? i.builds.map((b) => b.label).join('/') : ''].filter(Boolean).join(' · ');
     return `<option value="${esc(r.fullName)}" ${r.fullName === current ? 'selected' : ''}>${esc(r.name)}${tags ? ` · ${esc(tags)}` : ''}</option>`;
-  }).join('');
+  }).join('')
+    + group('Local only', locals.map((p) => option(p, [p.checklist ? `${p.checklist.percent}% ready` : '', p.kind].filter(Boolean).join(' · '))))
+    + group('Hidden', hidden.map((p) => option(p)));
   if (sel.dataset.html !== html) { sel.innerHTML = html; sel.dataset.html = html; }
   return current;
 }
@@ -175,6 +184,20 @@ function localCard(c) {
   </div>`;
 }
 
+async function renderLocalProject(key, out, meta) {
+  let p;
+  try {
+    p = await api('GET', `/api/projects?key=${encodeURIComponent(key)}`);
+  } catch (err) {
+    out.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+    return;
+  }
+  if (!p || $('#project-pick').value !== `local:${key}`) return; // moved on while loading
+  meta.textContent = `reported ${ago(p.reportedAt)}`;
+  out.innerHTML = localProject(p, checklistCard);
+  applyBars(out);
+}
+
 async function renderProject() {
   if ($('#view-projects').hidden || !state) return;
   const full = renderPicker();
@@ -184,6 +207,7 @@ async function renderProject() {
   const rl = ins?.data?.rateLimit;
   meta.textContent = `${ins?.updatedAt ? `checked ${ago(ins.updatedAt)}` : 'first check running…'}${ins?.data?.deferred ? ` · ${ins.data.deferred} waiting for API limit reset` : ''}${rl?.remaining != null ? ` · API ${rl.remaining}/${rl.limit} left` : ''}`;
   if (!full) { out.innerHTML = '<div class="empty">No repos yet.</div>'; return; }
+  if (full.startsWith('local:')) { await renderLocalProject(full.slice(6), out, meta); return; }
   let r;
   try {
     r = await api('GET', `/api/insights?repo=${encodeURIComponent(full)}`);
@@ -408,6 +432,26 @@ window.addEventListener('hashchange', () => {
 for (const [sel, ev] of [['#filter', 'input'], ['#sort', 'change'], ['#hide-forks', 'change']]) {
   $(sel)?.addEventListener(ev, () => setTimeout(repoChips, 0));
 }
+// Runs before the link changes the view, so Projects opens on that project.
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('[data-local-project]');
+  if (a) { prefs.repo = `local:${a.dataset.localProject}`; save(); }
+});
+$('#project').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-hide-local]');
+  if (!b) return;
+  const key = b.dataset.hideLocal;
+  const hidden = !(state.localProjects?.hidden || []).some((p) => p.key === key);
+  b.disabled = true;
+  try {
+    await api('POST', '/api/projects/hide', { key, hidden });
+    state = await api('GET', '/api/state') || state;
+    renderProject();
+  } catch (err) {
+    b.disabled = false;
+    b.textContent = err.message;
+  }
+});
 $('#project-pick').addEventListener('change', (e) => { prefs.repo = e.target.value; save(); renderProject(); });
 $('#clones').addEventListener('click', (e) => { const b = e.target.closest('button[data-clone]'); if (b) showClone(Number(b.dataset.clone)); });
 for (const id of ['#recalc', '#recalc-dash']) {

@@ -41,7 +41,7 @@ function renderResults(r, q) {
         <div class="item-main">
           <div class="one-line"><b>${mark(esc(d.title || d.path), q)}</b></div>
           ${d.snippet ? `<div class="muted">${mark(esc(d.snippet), q)}</div>` : ''}
-          <div class="chips"><span class="chip pii">${esc(d.repo)}</span>${d.source === 'racky' ? '<span class="chip">Racky</span>' : ''}</div>
+          <div class="chips"><span class="chip pii">${esc(d.repo)}</span>${d.source === 'racky' ? '<span class="chip">Racky</span>' : ''}${d.source === 'local' ? '<span class="chip">local only</span>' : ''}</div>
         </div>
       </a>`],
     ['wiki', 'Wiki', r.wiki, (d) => `

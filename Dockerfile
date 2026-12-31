@@ -16,6 +16,8 @@ RUN apk add --no-cache git
 COPY package.json ./
 COPY server ./server
 COPY public ./public
+# The server runs the same project scan as the PCs do.
+COPY bridge/ops-projects.mjs ./bridge/ops-projects.mjs
 
 # The container starts as root only long enough to make /data writable, then
 # the app drops to PUID:PGID (Unraid default nobody:users = 99:100) itself.

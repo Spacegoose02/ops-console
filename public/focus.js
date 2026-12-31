@@ -3,6 +3,7 @@
 // single page. Reached by clicking a repo name anywhere in the console.
 import { esc, ago, inline, repoHref } from './repo-ui.js';
 import { sessionCard } from './feed.js';
+import { localFocus } from './local-ui.js';
 
 const $ = (sel) => document.querySelector(sel);
 const POLL_MS = 20_000;
@@ -111,6 +112,7 @@ function render() {
       <a class="crumb" href="#feed">← Feed</a>
       <h2><span class="pii">${esc(d.name)}</span>
         ${g ? ext(g.url, '<span class="pill">GitHub ↗</span>') : ''}
+        ${d.local ? pill(['info', 'local only']) : ''}
         ${ciText ? (g.ci?.url ? `<a class="pill ${ciCls}" href="${esc(g.ci.url)}" target="_blank" rel="noopener">${ciText}</a>` : pill([ciCls, ciText])) : ''}
         ${c.working ? pill(['ok', `${c.working} working`]) : ''}
         ${muted ? `<button class="pill mute-btn ${muted.includes(d.key) ? 'warn' : ''}" data-mute="${esc(d.key)}" title="Phone alerts for this repo">${muted.includes(d.key) ? '🔕 Alerts muted' : '🔔 Alerts on'}</button>` : ''}
@@ -151,7 +153,8 @@ function render() {
       ${g.commits?.length ? `<ul class="focus-list">${g.commits.slice(0, 6).map((x) => `<li><div class="line"><span>${ext(x.url, `<code>${esc(x.sha)}</code>`)} ${esc(x.message)}</span><span class="muted">${ago(x.date)}</span></div></li>`).join('')}</ul>` : '<div class="focus-empty">No commits found.</div>'}
       ${drift.length ? `<h4 class="group">Branches with unmerged work</h4><div class="chips">${drift.map((b) => `<span class="chip pii">${esc(b.name)} +${b.ahead}/−${b.behind}</span>`).join('')}</div>` : ''}
     `, { meta: `pushed ${ago(g.pushedAt)}`, id: 'focus-github' }));
-  } else empty.push('a GitHub repo');
+  } else if (d.local) sections.push(panel('On the PC', localFocus(d.local), { meta: esc([d.local.kind, d.local.version].filter(Boolean).join(' · ')), id: 'focus-local' }));
+  else empty.push('a GitHub repo');
 
   add(d.handoffs?.length, 'handoffs', () => panel('Handoffs', `<ul class="focus-list">${d.handoffs.slice(0, 10).map((h) => `<li>
       <div class="line"><strong class="pii">${inline(h.headline)}</strong><span class="muted">${ago(h.endedAt)}</span></div>

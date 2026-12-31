@@ -118,7 +118,7 @@ export function createMcp({ version, calls, docket, inbox, knowledge, focus, log
     },
     focus && {
       name: 'get_repo_status',
-      description: 'CI, open pull requests, unmerged branches, open questions, agent sessions and Docket items for one repository. Without a repo, lists every repository with its CI state.',
+      description: 'CI, open pull requests, unmerged branches, open questions, agent sessions and Docket items for one repository, or the state of a project that only lives on a PC. Without a repo, lists every repository with its CI state.',
       inputSchema: schema({ repo: text('Repository name.') }),
       annotations: READ,
       run(a) {
@@ -134,6 +134,7 @@ export function createMcp({ version, calls, docket, inbox, knowledge, focus, log
             unmergedBranches: (g.branches?.items || []).filter((b) => b.ahead > 0),
             errors: g.errors,
           } : null,
+          localOnly: f.local ? { kind: f.local.kind, version: f.local.version, machine: f.local.machine, path: f.local.path, changedAt: f.local.changedAt, git: f.local.git, builds: f.local.builds, checklist: f.local.checklist, docs: f.local.docs.map((d) => d.path), docsRepo: f.local.fullName } : null,
           openQuestions: (f.calls?.open || []).map((c) => ({ agent: c.agentName, question: clip(c.text, 600), askedAt: c.createdAt })),
           sessions: (f.sessions || []).slice(0, 8).map((s) => ({ agent: s.agentName, status: s.status, branch: s.branch, lastActivity: s.lastActivity, summary: s.sessionSummary?.headline || s.summary?.title || null })),
           docket: (f.docket || []).filter((i) => i.status !== 'done').map(docketItem),

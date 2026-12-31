@@ -7,10 +7,10 @@ import { createWiki } from './wiki.mjs';
 import { createChats } from './chats.mjs';
 import { createRacky } from './racky.mjs';
 
-export function createKnowledge(config, store, { getRepos = () => [], client, rackyClient, exec, log } = {}) {
+export function createKnowledge(config, store, { getRepos = () => [], client, rackyClient, local, exec, log } = {}) {
   const decisions = createDecisions(store);
   const racky = createRacky(config, store, { client: rackyClient, log });
-  const docs = createDocs(config, store, { getRepos, client, racky, log });
+  const docs = createDocs(config, store, { getRepos, client, racky, local, log });
   const wiki = createWiki(config, store, { docs, getRepos, exec, log });
   const chats = createChats(config, store, { log });
 
